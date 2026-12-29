@@ -19,6 +19,8 @@ int usage() {
         "ipse-live theory DB [ID [NEW_DIRECTORY]] | use DB ID DEST\n"
         "ipse-live link DB SOURCE DEST [instances|after-root|live] | refine DB NAME\n"
         "ipse-live withdraw DB OLD NEW GIVEN,...\n"
+        "ipse-live candidate DB OWNER LABEL QUESTION EMPTY [--search-exclusion]\n"
+        "ipse-live exclusion DB OWNER LABEL QUESTION PROOF\n"
         "ipse-live run DB [--distill] [--compose] [--directed] [--steps N] [--workers N] [--ms N] [--bytes N] [--until NAME]\n"
         "ipse-live proof DB NAME QUESTION PROOF [--avoid a,b]\n"
         "ipse-live show DB [--trace] | backup DB DEST\n"
@@ -92,7 +94,12 @@ int invoke(int n, char** a) {
     else if (cmd == "show" && (n==3 || (n==4 && string(a[3])=="--trace"))) show(db,n==4);
     else if (cmd == "proof" && (n==6 || (n==8 && string(a[6])=="--avoid")))
         return deliver(db,a[3],a[4],a[5],n==8 ? a[7] : "");
-    else if (cmd == "link" && (n==5 || n==6)) {
+    else if (cmd == "candidate" && (n==7 || (n==8 && string(a[7])=="--search-exclusion"))) {
+        db.acquire();
+        candidate(db,a[3],a[4],a[5],a[6],n==8);
+    } else if (cmd == "exclusion" && n==7) {
+        return deliver_exclusion(db,a[3],a[4],a[5],a[6]);
+    } else if (cmd == "link" && (n==5 || n==6)) {
         db.acquire();
         link(db,a[3],a[4],n==6?a[5]:"live");
     } else if (cmd == "refine" && n==4) {

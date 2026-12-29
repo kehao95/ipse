@@ -286,19 +286,13 @@ bool function_type(const Bundle& b, T ty) {
     return rewrite.head(ty,b)->tag==Tag::pi;
 }
 
-std::optional<Bundle> seek_argument(const Bundle& f, unsigned depth,
-                                    const std::set<std::string>& exclude,
-                                    const std::vector<Bundle>& additional) try {
-    if (depth == 0 || depth > 128) throw std::invalid_argument("invalid argument search depth");
-    if (verify(f).status != Status::accept) return std::nullopt;
-
-    auto need = domain(f);
-    if (!need) return std::nullopt;
-    Problem target{f.problem.signature, f.problem.context, *need};
+std::optional<Bundle> seek_goal(const Problem& target, unsigned depth,
+                                const std::set<std::string>& exclude,
+                                const std::vector<Bundle>& additional) try {
+    if (depth == 0 || depth > 128) throw std::invalid_argument("invalid search depth");
     auto scope = record::parse_question(record::encode(target));
     Rewrite rewrite(scope);
     auto goal = rewrite.head(scope.goal, {scope, {}});
-    if (goal->tag != Tag::pi) return std::nullopt;
 
     proof_search::Search search{16'384};
     auto env = search.generators(scope, exclude);
@@ -317,12 +311,21 @@ std::optional<Bundle> seek_argument(const Bundle& f, unsigned depth,
     if (!search.seek(env, goal, depth, found)) return std::nullopt;
     auto moved = transfer({scope, {std::move(definitions), witness}}, target);
     if (!moved) return std::nullopt;
-    moved->problem = std::move(target);
+    moved->problem = target;
     return approved(std::move(*moved));
 } catch (const proof_search::Limit&) {
     return std::nullopt;
 } catch (const record::Missing& error) {
     throw Interrupted(error.what());
+}
+
+std::optional<Bundle> seek_argument(const Bundle& f, unsigned depth,
+                                    const std::set<std::string>& exclude,
+                                    const std::vector<Bundle>& additional) {
+    if (verify(f).status != Status::accept) return std::nullopt;
+    auto need = domain(f);
+    if (!need || !function_type(f,*need)) return std::nullopt;
+    return seek_goal({f.problem.signature,f.problem.context,*need},depth,exclude,additional);
 }
 
 namespace {

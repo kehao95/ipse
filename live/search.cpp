@@ -145,6 +145,7 @@ constexpr auto composition = "compose.v1";
 constexpr auto online = "distill.v1";
 constexpr auto directed = "directed.v1";
 constexpr auto binding = "binding.v1";
+constexpr auto candidates = "candidates.v1";
 
 void apply_task(Store& db,const string& rule,const string& input,bool focused) {
     const auto args=rule+" "+input;
@@ -358,6 +359,61 @@ void request_feed(Store& db,const Row& a) {
         task(db,"request-feed",a[0]+" "+rows.back()[0]+" "+a[2],true);
 }
 
+Problem contrary(Problem q,const string& empty) {
+    q.goal=arrow(q.goal,c(empty));
+    return q;
+}
+
+void enable_candidates(Store& db) {
+    db.enable_pass(candidates,[&]{
+        db.exec(R"sql(
+CREATE TABLE candidate_queries(
+ id INTEGER PRIMARY KEY, owner TEXT NOT NULL REFERENCES questions,
+ label TEXT NOT NULL, question TEXT NOT NULL, empty_symbol TEXT NOT NULL,
+ search_exclusion INTEGER NOT NULL CHECK(search_exclusion IN (0,1)),
+ UNIQUE(owner,label), UNIQUE(owner,question,empty_symbol));
+CREATE INDEX candidates_by_owner ON candidate_queries(owner,id);
+CREATE TABLE candidate_results(
+ candidate INTEGER NOT NULL REFERENCES candidate_queries,
+ sense TEXT NOT NULL CHECK(sense IN ('witness','exclusion')),
+ item INTEGER NOT NULL REFERENCES items, job INTEGER NOT NULL REFERENCES jobs,
+ bundle TEXT NOT NULL, PRIMARY KEY(candidate,sense,item));
+CREATE TABLE candidate_paused(
+ job INTEGER PRIMARY KEY REFERENCES jobs, candidate INTEGER NOT NULL REFERENCES candidate_queries,
+ exclusion INTEGER NOT NULL REFERENCES items);
+)sql");
+    });
+}
+
+void register_candidate(Store& db,const string& owner,const string& label,
+                        const Problem& q,const string& empty,bool search_exclusion) {
+    const auto encoded=record::encode(q);
+    const auto old=db.rows("SELECT id,question,empty_symbol,search_exclusion FROM candidate_queries "
+                           "WHERE owner=? AND label=?",{owner,label});
+    if (!old.empty()) {
+        if (old[0][1]!=encoded || old[0][2]!=empty)
+            throw std::runtime_error("candidate label already names a different question");
+        if (search_exclusion && old[0][3]=="0") {
+            db.exec("UPDATE candidate_queries SET search_exclusion=1 WHERE id=?",{old[0][0]});
+            task(db,"candidate-seek",old[0][0]+" exclusion 1",true);
+        }
+        return;
+    }
+    db.exec("INSERT INTO candidate_queries(owner,label,question,empty_symbol,search_exclusion) VALUES(?,?,?,?,?)",
+            {owner,label,encoded,empty,search_exclusion?"1":"0"});
+    const auto id=to_string(db.last_id());
+    const auto hi=first(db,"SELECT coalesce(max(id),0) FROM items WHERE owner=?",{owner})[0];
+    if (hi!="0") task(db,"candidate-scan",id+" 0 "+hi,true);
+    if (search_exclusion) task(db,"candidate-seek",id+" exclusion 1",true);
+    task(db,"candidate-seek",id+" witness 1");
+}
+
+void notify_candidates(Store& db,const string& owner,const string& item_id) {
+    if (!db.pass_enabled(candidates)) return;
+    const auto hi=first(db,"SELECT coalesce(max(id),0) FROM candidate_queries WHERE owner=?",{owner})[0];
+    if (hi!="0") task(db,"candidate-wake",item_id+" 0 "+hi,true);
+}
+
 struct Proposal {
     string bundle,head,need,result="*",support,answer,answer_support;
     long long cost=0;
@@ -458,7 +514,7 @@ void backlog(Store& db,const string& pass,const string& cursor,const string& hig
         if (rows.size()==page) last=rows.back();
     } else if (pass==online) {
         const auto rows=db.rows("SELECT id,owner FROM items WHERE id>? AND id<=? AND EXISTS "
-            "(SELECT 1 FROM uses WHERE item=items.id AND operation IN ('apply','compose','seek')) "
+            "(SELECT 1 FROM uses WHERE item=items.id AND operation IN ('apply','compose','seek','candidate-seek')) "
             "ORDER BY id LIMIT "+to_string(page),{cursor,high});
         for (const auto& r:rows) route(db,r[1],r[0]);
         if (rows.size()==page) last=rows.back();
@@ -532,7 +588,9 @@ void publish(Store& db,const string& owner,const Proposal& p,const Job& job,
                     "WHERE id=?", {job.kind,left,right,jid,id});
         organize(db,owner,id,p);
     }
-    if (job.kind=="apply" || job.kind=="extract" || job.kind=="seek" || job.kind=="compose") {
+    if (previous.empty()) notify_candidates(db,owner,id);
+    if (job.kind=="apply" || job.kind=="extract" || job.kind=="seek" || job.kind=="compose" ||
+        job.kind=="candidate-seek") {
         if (job.kind!="extract" && db.pass_enabled(online)) receive(db,owner,id);
         for (const auto& r:db.rows("SELECT dst,policy FROM links WHERE src=? AND enabled=1", {owner}))
             share(db,owner,r[0],r[1],id,job.kind);
@@ -602,6 +660,69 @@ using Commit = std::function<void()>;
 Commit compute(Store& db,const Job& job) {
     const auto a=tokens(job.payload);
     const auto& op=job.kind;
+    if (op=="candidate-scan" && a.size()==3) return [&db,a] {
+        const auto owner=first(db,"SELECT owner FROM candidate_queries WHERE id=?",{a[0]})[0];
+        const auto rows=db.rows("SELECT id FROM items WHERE owner=? AND id>? AND id<=? "
+                                "ORDER BY id LIMIT "+to_string(page),{owner,a[1],a[2]});
+        for (const auto& row:rows) task(db,"candidate-match",a[0]+" "+row[0],true);
+        if (rows.size()==page && rows.back()[0]!=a[2])
+            task(db,"candidate-scan",a[0]+" "+rows.back()[0]+" "+a[2],true);
+    };
+    if (op=="candidate-wake" && a.size()==3) return [&db,a] {
+        const auto owner=first(db,"SELECT owner FROM items WHERE id=?",{a[0]})[0];
+        const auto rows=db.rows("SELECT id FROM candidate_queries WHERE owner=? AND id>? AND id<=? "
+                                "ORDER BY id LIMIT "+to_string(page),{owner,a[1],a[2]});
+        for (const auto& row:rows) task(db,"candidate-match",row[0]+" "+a[0],true);
+        if (rows.size()==page && rows.back()[0]!=a[2])
+            task(db,"candidate-wake",a[0]+" "+rows.back()[0]+" "+a[2],true);
+    };
+    if (op=="candidate-match" && a.size()==2) {
+        const auto watch=first(db,"SELECT owner,question,empty_symbol FROM candidate_queries WHERE id=?",{a[0]});
+        first(db,"SELECT id FROM items WHERE id=? AND owner=?",{a[1],watch[0]});
+        const auto q=record::parse_question(watch[1]);
+        const auto b=item(db,a[1]);
+        Row proofs;
+        if (auto p=finish(b,q)) proofs.insert(proofs.end(),{"witness",record::encode(*p)});
+        if (auto p=finish(b,contrary(q,watch[2])))
+            proofs.insert(proofs.end(),{"exclusion",record::encode(*p)});
+        return [&db,a,job,proofs=std::move(proofs)] {
+            for (size_t i=0;i<proofs.size();i+=2)
+                db.exec("INSERT INTO candidate_results VALUES(?,?,?,?,?) "
+                        "ON CONFLICT(candidate,sense,item) DO NOTHING",
+                        {a[0],proofs[i],a[1],to_string(job.id),proofs[i+1]});
+        };
+    }
+    if (op=="candidate-seek" && a.size()==3) {
+        const bool negative=a[1]=="exclusion";
+        if (!negative && a[1]!="witness") throw std::runtime_error("invalid candidate search direction");
+        auto depth=std::stoul(a[2]);
+        if (!depth || depth>128) throw std::runtime_error("bad depth");
+        if (!db.rows("SELECT 1 FROM candidate_results WHERE candidate=? AND sense=? LIMIT 1",
+                     {a[0],a[1]}).empty()) return []{};
+        const auto watch=first(db,"SELECT c.owner,c.question,c.empty_symbol,q.deferred "
+                                  "FROM candidate_queries c JOIN questions q ON q.name=c.owner WHERE c.id=?",{a[0]});
+        auto q=record::parse_question(watch[1]);
+        if (!negative) {
+            const auto refuted=db.rows("SELECT r.item FROM candidate_results r JOIN items i ON i.id=r.item "
+                                       "WHERE r.candidate=? AND r.sense='exclusion' AND i.owner=? "
+                                       "ORDER BY r.job",{a[0],watch[0]});
+            const auto target=contrary(q,watch[2]);
+            for (const auto& r:refuted) {
+                // Persisted search marks alone do not justify pruning.
+                if (finish(item(db,r[0]),target)) return [&db,a,job,basis=r[0]] {
+                    db.exec("INSERT INTO candidate_paused VALUES(?,?,?)",{to_string(job.id),a[0],basis});
+                };
+            }
+        }
+        if (negative) q=contrary(std::move(q),watch[2]);
+        if (auto proof=seek_goal(q,static_cast<unsigned>(depth),names(watch[3]))) {
+            auto p=inspect(*proof,question(db,watch[0]));
+            return [&db,job,owner=watch[0],p=std::move(p)] { publish(db,owner,p,job,"",""); };
+        }
+        return [&db,a,depth,negative] {
+            if (depth<128) task(db,"candidate-seek",a[0]+" "+a[1]+" "+to_string(depth*2),negative);
+        };
+    }
     if (op=="request-root" && a.size()==1) {
         const auto q=opened(question(db,a[0]));
         return [&db,a,goal=record::encode(q),head=key(q,q.goal)] {
@@ -649,9 +770,11 @@ Commit compute(Store& db,const Job& job) {
     if (op=="catchup" && a.size()==4) return [&db,a]{
         auto policy=first(db,"SELECT policy FROM links WHERE src=? AND dst=? AND enabled=1",{a[0],a[1]})[0];
         auto rows=db.rows("SELECT id,CASE WHEN max(operation='apply') THEN 'apply' "
-                          "WHEN max(operation='seek') THEN 'seek' WHEN max(operation='compose') THEN 'compose' ELSE 'extract' END "
+                           "WHEN max(operation IN ('seek','candidate-seek')) THEN 'seek' "
+                          "WHEN max(operation='compose') THEN 'compose' ELSE 'extract' END "
                           "FROM items JOIN uses ON item=id WHERE owner=? AND id>? AND id<=? "
-                          "AND operation IN ('apply','extract','seek','compose') GROUP BY id ORDER BY id LIMIT "+to_string(page),
+                          "AND operation IN ('apply','extract','seek','compose','candidate-seek') "
+                          "GROUP BY id ORDER BY id LIMIT "+to_string(page),
                           {a[0],a[2],a[3]});
         for (const auto& r:rows) share(db,a[0],a[1],policy,r[0],r[1]);
         if (rows.size()==page) task(db,"catchup",a[0]+" "+a[1]+" "+rows.back()[0]+" "+a[3]);
@@ -825,6 +948,26 @@ void withdraw(Store& db,const string& from,const string& to,const string& givens
         db.exec("INSERT INTO questions VALUES(?,?,?,?,0)",
                 {to,record::encode(q),join(omit),horn(q)?"1":"0"});
         new_root(db,to);
+        if (db.pass_enabled(candidates)) {
+            const auto scope=prefix(record::encode(opened(q)));
+            for (const auto& row:db.rows("SELECT label,question,empty_symbol,search_exclusion "
+                                        "FROM candidate_queries WHERE owner=? ORDER BY id",{from})) {
+                auto sub=record::parse_question(row[1]);
+                sub.signature=q.signature;
+                if (prefix(record::encode(sub))!=scope) continue;
+                try {
+                    validate(sub);
+                    validate(contrary(sub,row[2]));
+                } catch (const Interrupted&) {
+                    throw;
+                } catch (const std::runtime_error&) {
+                    // The candidate type itself mentions a withdrawn declaration.
+                    // The old version remains available under its old premises.
+                    continue;
+                }
+                register_candidate(db,to,row[0],sub,row[2],row[3]=="1");
+            }
+        }
         db.exec("INSERT INTO revisions VALUES(?,?,?)",{to,from,join(cut)});
         db.exec("INSERT INTO links VALUES(?,?,'live',1)",{from,to});
         if (db.pass_enabled(online)) catchup(db,from,to);
@@ -844,6 +987,39 @@ void withdraw(Store& db,const string& from,const string& to,const string& givens
             task(db,"seed",to+" "+to_string(db.last_id()));
         }
     });
+}
+
+void candidate(Store& db,const string& owner,const string& label,const string& file,
+               const string& empty,bool search_exclusion) {
+    if (!valid_name(label) || !valid_name(empty)) throw std::runtime_error("invalid candidate identifier");
+    const auto scope=opened(question(db,owner));
+    const auto q=record::question(file);
+    if (prefix(record::encode(q))!=prefix(record::encode(scope)))
+        throw std::runtime_error("candidate does not have the owner's opened scope");
+    validate(q);
+    validate(contrary(q,empty));
+    enable_candidates(db);
+    db.transaction([&]{ register_candidate(db,owner,label,q,empty,search_exclusion); });
+}
+
+int deliver_exclusion(Store& db,const string& owner,const string& label,const string& file,const string& path) {
+    if (!db.pass_enabled(candidates)) return 2;
+    const auto watch=first(db,"SELECT id,question,empty_symbol FROM candidate_queries WHERE owner=? AND label=?",
+                           {owner,label});
+    const auto q=record::question(file);
+    const auto expected=record::encode(contrary(record::parse_question(watch[1]),watch[2]));
+    if (record::encode(q)!=expected) throw std::runtime_error("exclusion question mismatch");
+    for (const auto& row:db.rows("SELECT bundle FROM candidate_results WHERE candidate=? "
+                                 "AND sense='exclusion' ORDER BY job",{watch[0]})) {
+        auto b=record::parse_bundle(row[0]);
+        if (record::encode(b.problem)!=expected) throw std::runtime_error("exclusion bundle mismatch");
+        if (check(q,b.proof).status!=Status::accept) continue;
+        write_new_file(path,record::encode(q,b.proof));
+        std::cout<<"checked exclusion owner="<<owner<<" candidate="<<label<<'\n';
+        return 0;
+    }
+    std::cerr<<"unresolved no eligible exclusion in this workspace\n";
+    return 2;
 }
 
 void refine(Store& db,const string& name) {
@@ -980,6 +1156,26 @@ void show(Store& db,bool trace) {
                 else std::cout<<" state="<<(r[4]=="done"?"no-fill":r[4]);
                 std::cout<<'\n';
             }
+        }
+    }
+    if (db.pass_enabled(candidates)) {
+        for (const auto& r:db.rows(
+                "SELECT id,owner,label,"
+                "EXISTS(SELECT 1 FROM candidate_results WHERE candidate=q.id AND sense='witness'),"
+                "EXISTS(SELECT 1 FROM candidate_results WHERE candidate=q.id AND sense='exclusion') "
+                "FROM candidate_queries q ORDER BY id")) {
+            const auto state=r[4]=="1"?(r[3]=="1"?"conflict":"excluded"):(r[3]=="1"?"witness":"unresolved");
+            std::cout<<"candidate="<<r[0]<<" owner="<<r[1]<<" label="<<r[2]<<" state="<<state<<'\n';
+        }
+        if (trace) {
+            for (const auto& r:db.rows("SELECT candidate,sense,item,job FROM candidate_results ORDER BY job,sense"))
+                std::cout<<"candidate_result="<<r[0]<<" sense="<<r[1]<<" item="<<r[2]<<" job="<<r[3]<<'\n';
+            for (const auto& r:db.rows("SELECT candidate,exclusion,job FROM candidate_paused ORDER BY job"))
+                std::cout<<"candidate_pause="<<r[0]<<" exclusion="<<r[1]<<" job="<<r[2]<<'\n';
+            for (const auto& r:db.rows("SELECT id,kind,payload,state FROM jobs WHERE state!='done' "
+                                       "AND kind IN ('candidate-seek','candidate-scan','candidate-wake','candidate-match') "
+                                       "ORDER BY id"))
+                std::cout<<"candidate_job="<<r[0]<<" kind="<<r[1]<<" arguments=["<<r[2]<<"] state="<<r[3]<<'\n';
         }
     }
     if (!trace) return;
