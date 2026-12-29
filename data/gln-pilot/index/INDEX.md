@@ -1,5 +1,7 @@
 # gln 证明索引
 
+按定理查询源码大小、按依赖筛选候选，请见[证明大小索引](PROOF_SIZES.md)。
+
 上游提交 `9924a353b78b2920c20fdf585ae0e302d6206451`，Lean 工具链 `leanprover/lean4:v4.34.1`。
 
 - [targets.tsv](targets.tsv) 收录全部 3,858 个 comparator 目标。其中 29 个是高层成果入口，以下列出源码位置。其余行保留准确的 Lean 声明名，包含自动生成名，未定位的源码字段以 `-` 表示。
