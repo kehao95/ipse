@@ -22,6 +22,10 @@ bool function_type(const Bundle&, T);
 // One depth slice for a function-valued argument. Empty means the slice
 // did not produce a checked construction. Exclusions disable named seeds.
 // Additional inputs must transfer to the exact receiving scope.
+// One bounded proof search for a scoped goal. A miss carries no negation.
+std::optional<Bundle> seek_goal(const Problem&, unsigned depth,
+                                const std::set<std::string>& exclude = {},
+                                const std::vector<Bundle>& additional = {});
 std::optional<Bundle> seek_argument(const Bundle& f, unsigned depth,
                                     const std::set<std::string>& exclude = {},
                                     const std::vector<Bundle>& additional = {});

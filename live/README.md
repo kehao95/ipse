@@ -30,6 +30,30 @@
 
 当请求优先派发一次代入，轨迹会输出 `dispatch`，并记录目标、规则、输入和核验结果。已在普通搜索中完成的代入仍可使用，其实际来源可沿证明的 `left`、`right` 查看。旧版定向工作区在首次续跑时会重查已有请求，以找回此前只检查单输入时遗漏的路线。
 
+## 交接局部排除
+
+将一个候选问题登记在原题下。候选文件沿用原题展开后的签名和局部上下文，目标写为待检查的条件。最后一个参数是对象理论中已经声明的空判断。工作区用候选条件到该空判断的函数类型检查排除。
+
+```sh
+ipse-live candidate DB OWNER LABEL CANDIDATE.question Empty --search-exclusion
+ipse-live run DB --steps 1000
+ipse-live show DB --trace
+ipse-live exclusion DB OWNER LABEL EXCLUSION.question NEW.proof
+ipse check EXCLUSION.question NEW.proof
+```
+
+`--search-exclusion` 在原题仍未决时发起有预算的局部求证。省略该开关仍可接收通过原有授权送达的证明。候选的具体证明和排除都在接收环境重新核验。首次排除可暂停该候选的额外见证探查，普通证明的发布与接收继续运行。若两边都交出了证明，轨迹同时保留两份材料并显示 `conflict`。
+
+`candidate_result` 给出实际核验通过的构造，`candidate_pause` 给出暂停一次查找所用的依据，`candidate_job` 显示尚待检查的工作。撤前提会把仍有意义的候选带到新题面，由新题逐份重查证据。核验过的旧排除在原来的题面仍可重放。一次找不到构造始终是未决。
+
+[三盏灯回归](../tests/live_exclusion.py)用题面给出的有限覆盖和局部约束求得全亮排除，随后在授权的另一题复核和使用。它还覆盖未决分支、冲突和撤前提。用下列命令可将同一份导出证明的应用树交给 Lean 检查。
+
+```sh
+python3 tests/live_exclusion.py build/ipse-live build/ipse --lean
+```
+
+目前由调用方显式提交候选条件，推演器从原有条件和覆盖证明中寻找排除。逐段枚举原猜想的候选和尝试放宽匹配条件留给后续阶段。
+
 ## 在线简并
 
 在已构建的仓库根目录试这组题。左、右两题都缺少 `Pending`，但各自可以得到一个 $C$。接收题没有两题各自的 $X$、$Y$ 和转换规则，不能直接接收这两个 $C$。它可以复用两者共有的 $x\mapsto g(f(x))$。
