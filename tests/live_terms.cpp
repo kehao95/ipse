@@ -87,6 +87,70 @@ void dependent() {
     assert(!finish(*closed, q));
 }
 
+void rule_meet() {
+    const T A = c("A"), B = c("B"), C = c("C"), D = c("D");
+    Problem q{
+        {{"A", type()}, {"B", type()}, {"C", type()}, {"D", type()},
+         assume("f", arrow(A, B)), assume("g", arrow(B, C)),
+         assume("h", arrow(C, D)), assume("back", arrow(B, A))},
+        {}, D
+    };
+    auto f = seed(q, Tag::con, "f"), g = seed(q, Tag::con, "g");
+    assert(codomain(f) && key(q, *codomain(f)) == "B");
+    assert(!compose(f, g));
+    auto cycle = compose(seed(q, Tag::con, "back"), f);
+    assert(cycle && !finish(*cycle, Problem{q.signature, {}, A}));
+
+    auto fg = compose(g, f);
+    assert(fg && support(*fg) == "A B C f g");
+    auto chain = compose(seed(q, Tag::con, "h"), *fg);
+    assert(chain && !finish(*chain, q));
+    auto replay = record::parse_bundle(record::encode(*chain));
+    assert(finish(replay, Problem{q.signature, {}, arrow(A, D)}));
+    q.signature.push_back(assume("a", A));
+    auto moved = transfer(replay, q);
+    assert(moved);
+    auto result = apply(*moved, seed(q, Tag::con, "a"));
+    assert(result && finish(*result, q));
+    assert(!codomain(*result) && !compose(f, *result));
+    q.signature.erase(q.signature.begin() + 5); // withdraw g
+    assert(!transfer(replay, q));
+}
+
+void joint_meet() {
+    const T A = c("A"), B = c("B"), P = c("P"), J = c("J"), f = c("f");
+    Problem q{
+        {{"A", type()}, {"B", type()}, {"P", arrow(B, type())},
+         {"J", arrow(B, type())}, assume("f", arrow(A, B)),
+         assume("join", pi({{"d", B}, {"live0", P(v("d"))}}, J(v("d")))),
+         assume("other", B), assume("wrong", P(c("other")))},
+        {{"live0", A}, {"ok", P(f(v("live0")))}}, J(f(v("live0")))
+    };
+    auto joint = seed(q, Tag::con, "join");
+    auto inner = seed(q, Tag::con, "f");
+    inner.proof.defs.push_back({"LocalF", arrow(A, B), f});
+    inner.proof.term = c("LocalF");
+    auto rule = compose(joint, inner);
+    assert(rule && rule->proof.defs.size() == 1);
+    auto bound = apply(*rule, seed(q, Tag::var, "live0"));
+    assert(bound && domain(*bound) && key(q, *domain(*bound)) == "P");
+    assert(!apply(*bound, seed(q, Tag::con, "wrong")));
+    auto result = apply(*bound, seed(q, Tag::var, "ok"));
+    assert(result && finish(*result, q));
+    assert(support(*result) == "#0 #1 A B J P f join");
+
+    auto shadowed = inner;
+    shadowed.problem.context.back().name = "live0";
+    assert(!compose(joint, shadowed));
+    auto shadowed_joint = joint;
+    shadowed_joint.problem.context.back().name = "live0";
+    assert(!compose(shadowed_joint, inner));
+    inner.problem.context.clear();
+    assert(!compose(joint, inner));
+    auto rebased = transfer(inner, q);
+    assert(rebased && compose(joint, *rebased));
+}
+
 void nested_argument() {
     const T X = c("X"), Y = c("Y"), Z = c("Z"), W = c("W");
     Problem q{
@@ -219,6 +283,8 @@ int main() {
     dependent();
     fixed_dependency();
     h4_frontier();
+    rule_meet();
+    joint_meet();
     nested_argument();
     capture_and_alias();
 }

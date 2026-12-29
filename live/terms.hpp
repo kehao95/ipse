@@ -15,6 +15,9 @@ void validate(const Problem& q);
 Problem opened(const Problem& q);
 std::vector<Bundle> seeds(const Problem& q);
 std::optional<T> domain(const Bundle& f);
+// Shape hint only. The result may refer to the first (unfilled) binder.
+// Use key() with its wildcard fallback; never treat the body as a proof.
+std::optional<T> codomain(const Bundle& f);
 bool function_type(const Bundle&, T);
 // One depth slice for a function-valued argument. Empty means the slice
 // did not produce a checked construction. Exclusions disable named seeds.
@@ -22,7 +25,11 @@ bool function_type(const Bundle&, T);
 std::optional<Bundle> seek_argument(const Bundle& f, unsigned depth,
                                     const std::set<std::string>& exclude = {},
                                     const std::vector<Bundle>& additional = {});
+// Applying a curried rule (including a declared joint constructor) binds
+// all dependent uses to x. A partial application is another checked item.
 std::optional<Bundle> apply(const Bundle& f, const Bundle& x);
+// In a common scope, build and check λx. outer (inner x) without an x.
+std::optional<Bundle> compose(const Bundle& outer, const Bundle& inner);
 // dst is the exact receiving scope, typically opened(original_question).
 std::optional<Bundle> transfer(const Bundle& src, const Problem& dst);
 std::optional<Bundle> abstract(const Bundle& src);

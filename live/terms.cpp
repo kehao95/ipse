@@ -274,6 +274,13 @@ std::optional<T> domain(const Bundle& f) {
     return std::nullopt;
 }
 
+std::optional<T> codomain(const Bundle& f) {
+    Rewrite rewrite(f.problem);
+    auto ft = rewrite.head(f.problem.goal, f);
+    if (ft->tag == Tag::pi) return ft->right;
+    return std::nullopt;
+}
+
 bool function_type(const Bundle& b, T ty) {
     Rewrite rewrite(b.problem);
     return rewrite.head(ty,b)->tag==Tag::pi;
@@ -318,21 +325,78 @@ std::optional<Bundle> seek_argument(const Bundle& f, unsigned depth,
     throw Interrupted(error.what());
 }
 
-std::optional<Bundle> apply(const Bundle& f, const Bundle& x) {
+namespace {
+
+bool same_context(const Problem& a, const Problem& b) {
+    if (a.context.size() != b.context.size()) return false;
+    Names left, right;
+    for (std::size_t i = 0; i < a.context.size(); ++i) {
+        const auto& x = a.context[i];
+        const auto& y = b.context[i];
+        // No implicit closure of a shadowed slot when composing rules.
+        if (std::find(left.begin(), left.end(), x.name) != left.end() ||
+            std::find(right.begin(), right.end(), y.name) != right.end() ||
+            !same(x.type, y.type, left, right)) return false;
+        left.push_back(x.name);
+        right.push_back(y.name);
+    }
+    return true;
+}
+
+// A dependent result type can mention the argument itself. The question
+// is checked before proof-local definitions are in scope, so inline those
+// definitions in its type while retaining the proof's original support.
+T in_question(Rewrite& rewrite, T value, const std::vector<Decl>& defs) {
+    if (defs.empty()) return value;
+    Subst locals, bodies;
+    for (const auto& d : defs)
+        bodies.emplace(d.name, rewrite.term(d.body, locals, bodies));
+    return rewrite.term(value, locals, bodies);
+}
+
+enum class Plug { value, rule };
+
+std::optional<Bundle> plug(const Bundle& f, const Bundle& x, Plug mode) {
+    if (verify(f).status != Status::accept) return std::nullopt;
     const auto& a = f.problem.signature;
     const auto& b = x.problem.signature;
     if (a.size() != b.size() || !std::equal(a.begin(), a.end(), b.begin(),
         [](const Decl& left, const Decl& right) { return same(left, right); })) return std::nullopt;
     auto moved = transfer(x, f.problem);
-    if (!moved) return std::nullopt;
+    if (!moved || (mode == Plug::rule && !same_context(f.problem, x.problem)))
+        return std::nullopt;
     Rewrite rewrite(f.problem);
     auto ft = rewrite.head(f.problem.goal, f);
     if (ft->tag != Tag::pi) return std::nullopt;
     Bundle out = f;
     if (!merge_definitions(out.proof.defs, moved->proof.defs)) return std::nullopt;
-    out.problem.goal = rewrite.term(ft->right, {{ft->name, moved->proof.term}});
-    out.proof.term = app(f.proof.term, moved->proof.term);
+
+    auto arg = moved->proof.term;
+    std::optional<Binding> missing;
+    if (mode == Plug::rule) {
+        auto input = domain(*moved);
+        if (!input) return std::nullopt;
+        missing = Binding{rewrite.fresh(), *input};
+        arg = app(arg, v(missing->name));
+    }
+    auto index = in_question(rewrite, arg, moved->proof.defs);
+    out.problem.goal = rewrite.term(ft->right, {{ft->name, index}});
+    out.proof.term = app(f.proof.term, arg);
+    if (missing) {
+        out.problem.goal = pi(missing->name, missing->type, out.problem.goal);
+        out.proof.term = lam(missing->name, missing->type, out.proof.term);
+    }
     return approved(std::move(out));
+}
+
+} // namespace
+
+std::optional<Bundle> apply(const Bundle& f, const Bundle& x) {
+    return plug(f, x, Plug::value);
+}
+
+std::optional<Bundle> compose(const Bundle& outer, const Bundle& inner) {
+    return plug(outer, inner, Plug::rule);
 }
 
 std::optional<Bundle> transfer(const Bundle& src, const Problem& dst) {
