@@ -1,11 +1,19 @@
 """Lower the common rewrite prefix of two existing Lean proofs to a typed equality fragment."""
+import argparse
 import os
 import re
 import subprocess
 import tempfile
 from pathlib import Path
 
-root = Path(__file__).parent
+from source_variants import select_source
+from verify_variants import OUTLINE
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--compare-source", action="store_true",
+                    help="compare checked complete Lean source variants without editing after/")
+options = parser.parse_args()
+root = Path(__file__).resolve().parent
 source = (root / "before/EndomorphismLifts.lean").read_text()
 binary = Path(os.environ["IPSE_BIN"]).resolve()
 run = Path(tempfile.mkdtemp(prefix="native-", dir=root))
@@ -109,13 +117,21 @@ def read_expr(tokens):
         return ("L", read_expr(tokens), read_expr(tokens))
     return name
 
-def to_lean(expr):
+def unapply(expr):
     args = []
     while isinstance(expr, tuple) and expr[0] == "A":
         _, expr, arg = expr
         args.insert(0, arg)
+    return expr, args
+
+
+locals_lean = {"#0": "a", "#1": "π", "#2": "f", "#3": "c", "#4": "h"}
+
+
+def to_lean(tree):
+    expr, args = unapply(tree)
     if not args:
-        return {"#0": "a", "#1": "π", "#2": "f", "#3": "c", "#4": "h"}[expr]
+        return locals_lean[expr]
     if expr == "@trans" and len(args) == 5:
         return f"(Eq.trans {to_lean(args[3])} {to_lean(args[4])})"
     if expr == "@symm" and len(args) == 3:
@@ -126,15 +142,94 @@ def to_lean(expr):
         return "(Category.assoc " + " ".join(map(to_lean, args)) + ")"
     raise ValueError((expr, args))
 
+def rewrite_steps(tree):
+    """Recover ordered rewrites from the checked native equality proof."""
+    head, args = unapply(tree)
+    if head == "@trans" and len(args) == 5:
+        return rewrite_steps(args[3]) + rewrite_steps(args[4])
+    if head == "@symm" and len(args) == 3:
+        return [(proof, not reverse) for proof, reverse in reversed(rewrite_steps(args[2]))]
+    return [(tree, False)]
+
+
+def rewrite_token(step):
+    proof, reverse = step
+    head, args = unapply(proof)
+    if head == "@assoc" and len(args) == 3:
+        name = "Category.assoc"
+    elif head == "@whisker" and len(args) == 4 and isinstance(args[3], str):
+        name = locals_lean[args[3]]
+    else:
+        raise ValueError(f"unavailable rewrite syntax for {proof}")
+    return ("← " if reverse else "") + name
+
+
+def lean_reassoc(steps):
+    """Recognize right whiskering between inverse and forward association."""
+    if len(steps) != 3 or [reverse for _, reverse in steps] != [True, False, False]:
+        return None
+    (first, left), (middle, cross), (last, right) = [unapply(proof) for proof, _ in steps]
+    if [first, middle, last] != ["@assoc", "@whisker", "@assoc"] or (
+            len(left), len(cross), len(right)) != (3, 4, 3):
+        return None
+    a, p, f = left
+    q, c, g = right
+    if (p, f) != (q, g) or cross[:3] != [("A", ("A", "@comp", a), p),
+                                         ("A", ("A", "@comp", p), c), f]:
+        return None
+    if not isinstance(cross[3], str) or cross[3] not in locals_lean:
+        return None
+    return f"reassoc_of% {locals_lean[cross[3]]}"
+
+
+def replace_rewrites(original, sequence, replacement):
+    """Splice the rendered proof only at the three validated source sites."""
+    result = original
+    for name in ("comp", "base", "trans"):
+        match = re.search(rf"(?ms)^theorem {name}\b.*?\brw \[([^\]]+)\]", result)
+        rewrites = [token.strip() for token in match[1].split(",")]
+        width = len(sequence)
+        sites = [i for i in range(len(rewrites) - width + 1) if rewrites[i:i + width] == sequence]
+        if len(sites) != 1:
+            raise ValueError(f"{name}: no unique occurrence of the checked rewrite")
+        i = sites[0]
+        rewrites[i:i + width] = [replacement]
+        result = result[:match.start(1)] + ", ".join(rewrites) + result[match.end(1):]
+    return result
+
+
+def replace_helper(template, body):
+    result, count = re.subn(r"(?ms)(^private theorem lift_postcompose .*? :=\n).*?(?=\n\ntheorem comp )",
+                           lambda m: m[1] + body, template, count=1)
+    if not count:
+        raise ValueError("missing lift_postcompose template")
+    return result
+
+
 line = re.search(r"(?m)^term (.+)$", (run / "general/law.bundle").read_text())[1]
-tree = read_expr(iter(line.split()))
+tokens = iter(line.split())
+tree = read_expr(tokens)
+assert next(tokens, None) is None
 for _ in range(5):
     assert tree[0] == "L"
     tree = tree[2]
 lean_expression = to_lean(tree)
 print("Lean body:", lean_expression)
-path = root / "after/EndomorphismLifts.lean"
-s = path.read_text()
-s = re.sub(r"(?ms)(^private theorem lift_postcompose .*? :=\n).*?(?=\n\ntheorem comp )",
-           lambda m: m[1] + "  " + lean_expression, s, count=1)
-path.write_text(s)
+module = "EndomorphismLifts"
+path = root / "after" / f"{module}.lean"
+template = path.read_text()
+explicit = replace_helper(template, "  " + lean_expression)
+if options.compare_source:
+    variants = {"explicit-helper": explicit}
+    steps = rewrite_steps(tree)
+    try:
+        sequence = [rewrite_token(step) for step in steps]
+        variants["rewrite-helper"] = replace_helper(template, "by\n  rw [" + ", ".join(sequence) + "]")
+        idiom = lean_reassoc(steps)
+        if idiom:
+            variants["mathlib-reassoc"] = replace_rewrites(source, sequence, idiom)
+    except (KeyError, ValueError) as reason:
+        print(f"Skipped a surface form: {reason}", flush=True)
+    select_source(run, module, source, variants, OUTLINE[module], os.environ["GLN_LEAN_PATH"])
+else:
+    path.write_text(explicit)
