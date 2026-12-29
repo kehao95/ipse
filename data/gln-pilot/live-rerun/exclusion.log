@@ -1,0 +1,66 @@
+stop=idle issued=57 completed=57 workers=1
+attempts=57 interrupted=0 ready=0 running=0 splits=0 pending=0 blocked=0
+question=source candidates=0 items=5
+question=target candidates=0 items=1
+enabled=directed.v1
+candidate=1 owner=source label=zero state=excluded
+candidate=2 owner=target label=zero state=unresolved
+question=source candidates=0 items=5
+question=target candidates=0 items=1
+candidate_result=1 sense=exclusion item=6 job=42
+stop=idle issued=65 completed=65 workers=1
+attempts=65 interrupted=0 ready=0 running=0 splits=0 pending=0 blocked=0
+question=source candidates=0 items=5
+question=target candidates=1 items=3
+enabled=directed.v1
+candidate=1 owner=source label=zero state=excluded
+candidate=2 owner=target label=zero state=excluded
+question=source candidates=0 items=5
+question=target candidates=1 items=3
+candidate_result=1 sense=exclusion item=6 job=43
+candidate_result=2 sense=exclusion item=7 job=54
+accept steps=126 nodes=34 module_steps=0 elapsed_us=161
+allowed symbol Left
+allowed symbol Right
+allowed symbol Zero
+allowed symbol Disjoint
+allowed symbol Empty
+allowed symbol Waiting
+allowed symbol Reply
+allowed assumption left
+allowed assumption right
+allowed assumption characterize
+allowed assumption eliminate
+allowed assumption consume
+used symbol Left
+used symbol Right
+used symbol Zero
+used symbol Disjoint
+used symbol Empty
+used assumption left
+used assumption right
+used assumption characterize
+used assumption eliminate
+accept steps=126 nodes=34 module_steps=0 elapsed_us=67
+allowed symbol Left
+allowed symbol Right
+allowed symbol Zero
+allowed symbol Disjoint
+allowed symbol Empty
+allowed symbol Waiting
+allowed symbol Reply
+allowed assumption left
+allowed assumption right
+allowed assumption characterize
+allowed assumption eliminate
+allowed assumption consume
+used symbol Left
+used symbol Right
+used symbol Zero
+used symbol Disjoint
+used symbol Empty
+used assumption left
+used assumption right
+used assumption characterize
+used assumption eliminate
+'pairs_cons_nonzero' depends on axioms: [propext, Classical.choice, Quot.sound]

@@ -1,0 +1,11 @@
+--- a/Results/AllFields/ProperMotives/EndomorphismLifts.lean
++++ b/Results/AllFields/ProperMotives/EndomorphismLifts.lean
+@@ -17,7 +17,7 @@
+ 
+ private theorem lift_postcompose {S : Scheme.{0}} (f : X ⟶ S) :
+     a ≫ π ≫ f = π ≫ c ≫ f :=
+-  (Eq.trans (Eq.trans (Eq.symm (Category.assoc a π f)) (congrArg (· ≫ f) h)) (Category.assoc π c f))
++  (Category.assoc _ _ _).symm.trans ((congrArg (· ≫ f) h).trans (Category.assoc _ _ _))
+ 
+ theorem comp (h' : b ≫ π = π ≫ d) : (a ≫ b) ≫ π = π ≫ c ≫ d := by
+   rw [Category.assoc, h', lift_postcompose π h]

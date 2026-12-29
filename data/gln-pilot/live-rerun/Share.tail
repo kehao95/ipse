@@ -1,0 +1,21 @@
+def measure (name : Name) : MetaM Unit := do
+  let .thmInfo source ← getConstInfo name | throwError "Missing theorem {name}"
+  let levels := source.levelParams.map fun _ => Level.zero
+  let type := source.type.instantiateLevelParams source.levelParams levels
+  let original := source.value.instantiateLevelParams source.levelParams levels
+  Portable.certify type original
+  let value ← lambdaTelescope original fun locals body => do
+    let mut packed := body
+    for i in [:4] do
+      let some next ← factor packed i false | break
+      packed := next
+    mkLambdaFVars locals packed
+  Portable.certify type value
+  let wire := Json.arr #[Portable.encode type, Portable.encode value]
+  let .ok (.arr #[sig, proof]) := Json.parse wire.compress | throwError "bad round trip"
+  let decodedType ← IO.ofExcept (Portable.decode sig)
+  let decodedProof ← IO.ofExcept (Portable.decode proof)
+  unless decodedType == type do throwError "statement changed"
+  Portable.certify decodedType decodedProof
+  IO.println s!"FACTOR {name} nodes={nodes original}/{nodes value}"
+end SingleProof

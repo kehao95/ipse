@@ -1,0 +1,6 @@
+public_declarations=7
+original accepted lines=62 bytes=2461 affected_nodes=8653
+explicit-helper accepted lines=66 bytes=2629 affected_nodes=5778
+rewrite-helper accepted lines=67 bytes=2571 affected_nodes=7138
+mathlib-reassoc accepted lines=62 bytes=2389 affected_nodes=8971
+selected=mathlib-reassoc bytes=2389 affected_nodes=8971

@@ -1,0 +1,6 @@
+public_declarations=7
+original accepted lines=66 bytes=2629 affected_nodes=5778
+reassoc-applied accepted lines=66 bytes=2543 affected_nodes=6558
+congr-then-assoc accepted lines=66 bytes=2584 affected_nodes=5958
+short-trans accepted lines=66 bytes=2614 affected_nodes=5778
+selected=reassoc-applied bytes=2543 affected_nodes=6558

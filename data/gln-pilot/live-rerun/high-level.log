@@ -1,0 +1,33 @@
+ramanujan_selberg ((MainClauses.ArithmeticGeometry.models.2.2.2.2 a ε rec l).2 F).1
+accept steps=260 nodes=69 module_steps=0 elapsed_us=359
+riemann_hypothesis_standard_and_pairs ((MainClauses.ArithmeticGeometry.models.2.2.2.2 a ε rec l).2 F).2.2.1
+accept steps=292 nodes=73 module_steps=0 elapsed_us=129
+law=1 instances=2 goal P @Root @R2 requires=[Root R1 R2 tail1 tail2] term L @Root A @tail2 A @tail1 #0
+law=2 instances=2 goal P @Root @R3 requires=[Root R1 R2 R3 tail1 tail2 tail3] term L @Root A @tail3 A @tail2 A @tail1 #0
+law=3 instances=2 goal P @Root P @A P @E P @Rec P @Valid P @K @Data requires=[Root R1 R2 R3 A E Rec Valid K Packet Data tail1 tail2 tail3 tail4 atField] term L @Root L @A L @E L @Rec L @Valid L @K A A @atField A A A A A @tail4 A @tail3 A @tail2 A @tail1 #0 #1 #2 #3 #4 #5
+law=4 instances=2 goal P @Root P @A P @E P @Rec P @Valid @Packet requires=[Root R1 R2 R3 A E Rec Valid Packet tail1 tail2 tail3 tail4] term L @Root L @A L @E L @Rec L @Valid A A A A A @tail4 A @tail3 A @tail2 A @tail1 #0 #1 #2 #3 #4
+
+law=3 instances=2 goal P @Root P @A P @E P @Rec P @Valid P @K @Data requires=[Root R1 R2 R3 A E Rec Valid K Packet Data tail1 tail2 tail3 tail4 atField] term L @Root L @A L @E L @Rec L @Valid L @K A A @atField A A A A A @tail4 A @tail3 A @tail2 A @tail1 #0 #1 #2 #3 #4 #5
+
+accept steps=353 nodes=79 module_steps=0 elapsed_us=90
+accept steps=469 nodes=113 module_steps=0 elapsed_us=84
+stop=idle issued=162 completed=162 workers=1
+attempts=162 interrupted=0 ready=0 running=0 splits=0 pending=0 blocked=0
+question=L candidates=1 items=29
+enabled=directed.v1
+
+proved question=L item=26 support=[A Data E K Packet R1 R2 R3 Rbound Rec Root Valid aL atField epsL fieldL modelL ram recL tail1 tail2 tail3 tail4 validL]
+
+accept steps=501 nodes=117 module_steps=0 elapsed_us=79
+stop=idle issued=178 completed=178 workers=1
+attempts=178 interrupted=0 ready=0 running=0 splits=0 pending=0 blocked=0
+question=R candidates=1 items=29
+enabled=directed.v1
+
+proved question=R item=29 support=[A Data E Hpair K Packet R1 R2 R3 RHbound Rec Root Tail Valid aR atField dataTail epsR fieldR modelR otherTail recR rh tail1 tail2 tail3 tail4 validR]
+
+'rebuiltL' does not depend on any axioms
+'directedL' does not depend on any axioms
+'rebuiltR' does not depend on any axioms
+'directedR' does not depend on any axioms
+'shared' does not depend on any axioms
