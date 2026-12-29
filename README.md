@@ -1,10 +1,12 @@
 # Ipse
 
-[中文介绍](README.zh-CN.md) · [Kernel](core/kernel.cpp) · [Proof networks](bootstrap/NETWORK.md) · [Contributing](CONTRIBUTING.md)
+[中文介绍](README.zh-CN.md) · [Roadmap](ROADMAP.md) · [Kernel](core/kernel.cpp) · [Proof networks](bootstrap/NETWORK.md) · [Contributing](CONTRIBUTING.md)
 
 **Can a proof help solve a later problem even when its conclusion is useless there?**
 
 Ipse is a research project on finding and reusing intermediate lemmas. It records the steps of a derivation, turns the local assumptions that a step uses into explicit parameters, and tries the resulting construction on a new goal. A new application has to pass the checker in its own context.
+
+Our central design goal is [joint proof discovery](theory/JOINT.md). Given several open problems, their permitted assumptions and a shared budget, can incomplete derivations together reveal a new mathematical object or lemma? The desired result is a shared network with an independently checkable proof for each solved problem and explicit obligations for the rest. The [live workspace](live/README.md) already shares intermediate results and checks local exclusions. Discovering shared objects and choosing proofs for the whole set remain research goals.
 
 For example, a proof about enlarging a collection of rules contains a useful induction step. Ipse can extract that step, drop an unused assumption, and apply it **twice** with different arguments in a later proof. See [the two theorems](theory/Discovery.lean) and [the experiment](bootstrap/README.md).
 
