@@ -400,16 +400,36 @@ std::optional<Bundle> compose(const Bundle& outer, const Bundle& inner) {
 }
 
 std::optional<Problem> prerequisite(const Bundle& rule, Problem target) {
+    if (!same_context(rule.problem,target)) return std::nullopt;
+    auto moved=transfer(rule,target);
+    if (!moved) return std::nullopt;
     Rewrite rewrite(target);
-    const auto slot=rewrite.fresh();
-    Bundle identity{target, {{}, lam(slot,target.goal,v(slot))}};
-    identity.problem.goal=arrow(target.goal,target.goal);
-    // Composing with the identity checks the result at a fresh arbitrary
-    // input. Matching the head of a dependent result alone is insufficient.
-    auto continuation=compose(identity,rule);
-    if (!continuation) return std::nullopt;
-    target.goal=continuation->problem.goal->left;
-    return target;
+    auto remaining=rewrite.head(moved->problem.goal,*moved);
+    auto term=moved->proof.term;
+    const auto wanted=key(target,target.goal);
+    std::vector<Binding> telescope;
+    while (remaining->tag==Tag::pi) {
+        if (telescope.size()>=Limits{}.depth) throw Interrupted("rule binding depth");
+        const auto slot=rewrite.fresh();
+        telescope.push_back({slot,remaining->left});
+        term=app(term,v(slot));
+        remaining=rewrite.head(rewrite.term(remaining->right,{{remaining->name,v(slot)}}),*moved);
+        const auto result=key(target,remaining);
+        if (wanted!="*" && result!="*" && wanted!=result) continue;
+
+        // Check the exact requested result under this prefix of the rule's
+        // binders. The prefix is only a potential route. Actual inputs are
+        // substituted one at a time by apply(), then checked again.
+        Bundle continuation{target,{moved->proof.defs,term}};
+        for (auto i=telescope.rbegin();i!=telescope.rend();++i) {
+            continuation.problem.goal=pi(i->name,i->type,continuation.problem.goal);
+            continuation.proof.term=lam(i->name,i->type,continuation.proof.term);
+        }
+        if (verify(continuation).status!=Status::accept) continue;
+        target.goal=telescope.front().type;
+        return target;
+    }
+    return std::nullopt;
 }
 
 std::optional<Bundle> transfer(const Bundle& src, const Problem& dst) {

@@ -144,14 +144,22 @@ void task(Store& db,const string& op,const string& args,bool urgent=false) {
 constexpr auto composition = "compose.v1";
 constexpr auto online = "distill.v1";
 constexpr auto directed = "directed.v1";
+constexpr auto binding = "binding.v1";
 
 void apply_task(Store& db,const string& rule,const string& input,bool focused) {
     const auto args=rule+" "+input;
     task(db,"apply",args,focused);
     // A request can arrive after this pair entered the ordinary queue.
-    if (focused)
+    if (focused) {
         db.exec("UPDATE jobs SET urgent=1 WHERE unique_key=? AND state='ready' AND urgent=0",
                 {"apply "+args});
+        // Only claim a dispatch while it can still change a worker's choice.
+        // An older, already completed application remains available by use.
+        db.exec("INSERT INTO request_dispatch(job,target,rule,input) "
+                "SELECT j.id,r.target,r.rule,? FROM request_routes r JOIN jobs j ON j.unique_key=? "
+                "WHERE r.rule=? AND j.state='ready' ON CONFLICT(job,target) DO NOTHING",
+                {input,"apply "+args,rule});
+    }
 }
 
 bool requested(Store& db,const string& rule) {
@@ -293,13 +301,26 @@ CREATE INDEX routes_by_rule ON request_routes(rule);
     });
 }
 
+void enable_binding(Store& db) {
+    db.enable_pass(binding,[&]{
+        db.exec(R"sql(
+CREATE TABLE request_dispatch(
+ job INTEGER NOT NULL REFERENCES jobs, target INTEGER NOT NULL, rule INTEGER NOT NULL,
+ input INTEGER NOT NULL REFERENCES items,
+ FOREIGN KEY(target,rule) REFERENCES request_routes(target,rule), PRIMARY KEY(job,target));
+)sql");
+        const auto hi=first(db,"SELECT coalesce(max(id),0) FROM requests")[0];
+        if (hi!="0") task(db,"request-revisit","0 "+hi,true);
+    });
+}
+
 string add_request(Store& db,const string& owner,const string& goal,const string& head) {
     if (const auto rows=db.rows("SELECT id FROM requests WHERE owner=? AND question=?",{owner,goal});
         !rows.empty()) return rows[0][0];
     db.exec("INSERT INTO requests(owner,question,head) VALUES(?,?,?)",{owner,goal,head});
     const auto id=to_string(db.last_id());
     const auto hi=first(db,"SELECT coalesce(max(seq),0) FROM active")[0];
-    if (hi!="0") task(db,"request-scan",id+" 0 "+hi,true);
+    if (hi!="0") task(db,"request-scan",id+" 0 "+hi+" bound",true);
     return id;
 }
 
@@ -310,9 +331,9 @@ void request_scan(Store& db,const Row& a) {
     const auto rows=db.rows("SELECT seq,item FROM active WHERE owner=? AND seq>? AND seq<=? "
                             "AND need<>'' AND (result=? OR result='*' OR ?='*') "
                             "ORDER BY seq LIMIT "+to_string(page),{req[0],a[1],a[2],req[1],req[1]});
-    for (const auto& row:rows) task(db,"request-route",a[0]+" "+row[1],true);
+    for (const auto& row:rows) task(db,"request-route",a[0]+" "+row[1]+" bound",true);
     if (rows.size()==page && rows.back()[0]!=a[2])
-        task(db,"request-scan",a[0]+" "+rows.back()[0]+" "+a[2],true);
+        task(db,"request-scan",a[0]+" "+rows.back()[0]+" "+a[2]+" bound",true);
 }
 
 void request_wake(Store& db,const Row& a) {
@@ -320,7 +341,7 @@ void request_wake(Store& db,const Row& a) {
     const auto rows=db.rows("SELECT id FROM requests WHERE owner=? AND id>? AND id<=? "
                             "AND (head=? OR head='*' OR ?='*') "
                             "ORDER BY id LIMIT "+to_string(page),{rule[1],a[1],a[2],rule[2],rule[2]});
-    for (const auto& row:rows) task(db,"request-route",row[0]+" "+rule[0],true);
+    for (const auto& row:rows) task(db,"request-route",row[0]+" "+rule[0]+" bound",true);
     if (rows.size()==page && rows.back()[0]!=a[2])
         task(db,"request-wake",a[0]+" "+rows.back()[0]+" "+a[2],true);
 }
@@ -594,10 +615,22 @@ Commit compute(Store& db,const Job& job) {
         if (rows.size()==page && rows.back()[0]!=a[1])
             task(db,"request-roots",rows.back()[0]+" "+a[1],true);
     };
-    if (op=="request-scan" && a.size()==3) return [&db,a]{ request_scan(db,a); };
+    if (op=="request-revisit" && a.size()==2) return [&db,a] {
+        const auto rows=db.rows("SELECT id FROM requests WHERE id>? AND id<=? "
+                                "ORDER BY id LIMIT "+to_string(page),a);
+        const auto hi=first(db,"SELECT coalesce(max(seq),0) FROM active")[0];
+        if (hi!="0") for (const auto& row:rows)
+            task(db,"request-scan",row[0]+" 0 "+hi+" bound",true);
+        if (rows.size()==page && rows.back()[0]!=a[1])
+            task(db,"request-revisit",rows.back()[0]+" "+a[1],true);
+    };
+    if (op=="request-scan" && (a.size()==3 || (a.size()==4 && a[3]=="bound")))
+        return [&db,a]{ request_scan(db,a); };
     if (op=="request-wake" && a.size()==3) return [&db,a]{ request_wake(db,a); };
     if (op=="request-feed" && a.size()==3) return [&db,a]{ request_feed(db,a); };
-    if (op=="request-route" && a.size()==2) {
+    if (op=="request-route" && (a.size()==2 || (a.size()==3 && a[2]=="bound"))) {
+        if (!db.rows("SELECT 1 FROM request_routes WHERE target=? AND rule=?",{a[0],a[1]}).empty())
+            return []{};
         const auto req=first(db,"SELECT owner,question FROM requests WHERE id=?",{a[0]});
         first(db,"SELECT seq FROM active WHERE item=? AND owner=? AND need<>''",{a[1],req[0]});
         auto premise=prerequisite(item(db,a[1]),record::parse_question(req[1]));
@@ -605,7 +638,8 @@ Commit compute(Store& db,const Job& job) {
         return [&db,a,owner=req[0],goal=record::encode(*premise),head=key(*premise,premise->goal),job] {
             const auto input=add_request(db,owner,goal,head);
             const bool first_route=!requested(db,a[1]);
-            db.exec("INSERT INTO request_routes VALUES(?,?,?,?)",{a[0],input,a[1],to_string(job.id)});
+            db.exec("INSERT INTO request_routes VALUES(?,?,?,?) ON CONFLICT(target,rule) DO NOTHING",
+                    {a[0],input,a[1],to_string(job.id)});
             if (first_route) {
                 const auto hi=first(db,"SELECT max(seq) FROM active")[0];
                 task(db,"request-feed",a[1]+" 0 "+hi,true);
@@ -833,6 +867,7 @@ int run(Store& db,const Budget& b) {
     });
     if (b.distill) enable_online(db);
     if (b.directed) enable_directed(db);
+    if (db.pass_enabled(directed)) enable_binding(db);
     std::mutex gate;
     std::condition_variable ready;
     std::exception_ptr error;
@@ -934,6 +969,17 @@ void show(Store& db,bool trace) {
             }
             for (const auto& r:db.rows("SELECT target,premise,rule,job FROM request_routes ORDER BY job"))
                 std::cout<<"route="<<r[0]<<" premise="<<r[1]<<" rule="<<r[2]<<" job="<<r[3]<<'\n';
+            if (db.pass_enabled(binding)) for (const auto& r:db.rows(
+                    "SELECT d.target,d.rule,d.input,d.job,j.state,coalesce(u.item,''),coalesce(b.reason,'') "
+                    "FROM request_dispatch d JOIN jobs j ON j.id=d.job "
+                    "LEFT JOIN uses u ON u.job=d.job LEFT JOIN blocked b ON b.job=d.job "
+                    "ORDER BY d.job,d.target")) {
+                std::cout<<"dispatch="<<r[3]<<" target="<<r[0]<<" rule="<<r[1]<<" input="<<r[2];
+                if (!r[5].empty()) std::cout<<" checked="<<r[5];
+                else if (!r[6].empty()) std::cout<<" unresolved=["<<r[6]<<"]";
+                else std::cout<<" state="<<(r[4]=="done"?"no-fill":r[4]);
+                std::cout<<'\n';
+            }
         }
     }
     if (!trace) return;

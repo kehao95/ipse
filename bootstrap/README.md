@@ -36,6 +36,28 @@ sh bootstrap/grow.sh "$work" "$net" bootstrap/cases/A.lean
 - 单个 `.ipse` 文件足以传递本批证据。完整复验还需要相同的源码、[目标表](targets)和工具链。也能传 `--replay "$work/evidence"` 额外核对逐题文件。只读网络结构可独立执行 `sh build.sh /tmp/ipse-view --network-only` 后运行 `/tmp/ipse-view/network "$net"`，无需 Lean。
 - [续题](grow.sh)以原网络为前缀，在新的 `branch=...` 目录中生成 `network.ipse`。后题可继续从这里出发。前缀用 `-` 表示空网络，可连续给多个受信的 Lean 文件，每题在新进程执行。设置 `IPSE_SNAPSHOT="$branch/network.ipse"` 并用同一个前缀与题面再跑，可重放成功的扩展。新题写法见 [A](cases/A.lean)，领域定义由 Lean 导入。请用初次完整自举输出的工作目录作第一个参数。
 
+## 用持续工作区验证 C 题的共同绑定
+
+[测试脚本](live_binding.py)只向原生工作区提交 C 的局部参数、允许的构造规则和最终目标。它先生成等待 `Tree large request fee` 的请求，再备份工作区。另一个题只发布由叶构造和可用性条件得到的部分规则。C 复核并使用这次发布，回填同一个 `request` 和 `fee`。输出的 `C.lean` 保留 [原声明](cases/C.lean)，用原生生成的证明项重建存在见证。叶构造在这里单独发布，未调用 `tree_mono` 的完整证明。
+
+从仓库根目录运行，沿用本项目匹配 Lean 4.36.0 的 Mathlib 环境。
+
+```sh
+root=$(pwd -P)
+. "$root/theory/env.sh"
+work=$(mktemp -d)
+sh build.sh "$work/bin" --live
+python3 bootstrap/live_binding.py "$work/bin" "$work/out"
+cp theory/Frontier.lean theory/Network.lean "$work/out"
+(
+  cd "$work/out"
+  export LEAN_PATH=".$libs"
+  lean -DwarningAsError=true -o Frontier.olean Frontier.lean
+  lean -DwarningAsError=true -o Network.olean Network.lean
+  lean -DwarningAsError=true C.lean
+)
+```
+
 ## 冻结后首次运行的四道题
 
 以下首次运行的顺序据实验记录整理。当前仓库能复核公开题的结果，不能独立核实当时的封存时序。独立出题者提前封存题面。冻结方法后，每题从同一网络单独分支，搜索预算与原题相同，不接收同批其他题的结果。表中数字是 Ipse 应用树的标记数。四个策略由 `IPSE_POLICY` 选择。
