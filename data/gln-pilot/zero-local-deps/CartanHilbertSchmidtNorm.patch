@@ -1,0 +1,19 @@
+--- a/Results/Clauses/LieTheory/MaximalCompactSubgroups/CartanHilbertSchmidtNorm.lean
++++ b/Results/Clauses/LieTheory/MaximalCompactSubgroups/CartanHilbertSchmidtNorm.lean
+@@ -47,10 +47,13 @@
+     simp only [conjTranspose_mul, Matrix.mul_assoc]
+   rw [N, N, e, e, h]
+ 
++omit [DecidableEq n] in
++private theorem N_conjTranspose (y : Matrix n n ℂ) : N yᴴ = N y := by
++  rw [N, N, conjTranspose_conjTranspose, trace_mul_comm]
++
+ theorem N_right {u : Matrix n n ℂ} (h : u * uᴴ = 1) (y : Matrix n n ℂ) : N (y * u) = N y := by
+-  have e : (y * u) * (y * u)ᴴ = y * (u * uᴴ) * yᴴ := by
+-    simp only [conjTranspose_mul, Matrix.mul_assoc]
+-  rw [N, N, Matrix.trace_mul_comm, e, h, Matrix.mul_one, Matrix.trace_mul_comm]
++  rw [← N_conjTranspose (y * u), conjTranspose_mul, ← N_conjTranspose y]
++  simpa only [one_mul] using N_left (g := uᴴ) (g' := 1) (by simpa using h) yᴴ
+ 
+ theorem N_par {t : Matrix n n ℂ} (h : tᴴ = t) (y : Matrix n n ℂ) :
+     N ((1 - t * t) * y) = N y + N (t * t * y) - N (t * y) - N (t * y) := by

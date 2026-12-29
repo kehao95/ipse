@@ -1,0 +1,63 @@
+--- a/Results/Clauses/AutomorphicForms/JointSatoTate/AbelSummation.lean
++++ b/Results/Clauses/AutomorphicForms/JointSatoTate/AbelSummation.lean
+@@ -113,6 +113,18 @@
+     have cont (t : ℝ) (h : t ≠ 0) : ContinuousAt (main (u ::ₘ T)) t := by
+       rw [e]
+       exact ((continuous_ofReal.continuousAt.mul (hasDerivAt_expImaginaryMul_log u h).continuousAt).div_const _).add (d t h).2
++    have mean (ψ : ℝ → ℂ) (m : ℂ)
++        (lim : Tendsto (fun x : ℝ => ψ x / Real.log x) atTop (𝓝 m)) :
++        Tendsto (fun x : ℝ => (main (u ::ₘ T) x / x + (ψ x + Φ x)) / Real.log x)
++          atTop (𝓝 (m + T.count 0)) := by
++      have sum := ((bd (1 + u * I)⁻¹).add lim).add l
++      rw [zero_add] at sum
++      refine sum.congr' ?_
++      filter_upwards [eventually_gt_atTop 0] with x hx
++      have hx₀ : (x : ℂ) ≠ 0 := ofReal_ne_zero.2 hx.ne'
++      simp only [e]
++      field_simp [hx₀]
++      ring
+     have ne := one_add_ne u
+     by_cases z : u = 0
+     · subst z
+@@ -123,16 +135,11 @@
+         push_cast
+         field_simp
+         ring
+-      · have := ((bd 1).add l).add_const 1
+-        rw [zero_add] at this
+-        rw [Multiset.count_cons_self, Nat.cast_succ]
+-        refine this.congr' ?_
+-        filter_upwards [eventually_gt_atTop 1] with x hx
+-        have : (x : ℂ) ≠ 0 := ofReal_ne_zero.2 (one_pos.trans hx).ne'
+-        have : (Real.log x : ℂ) ≠ 0 := ofReal_ne_zero.2 (Real.log_pos hx).ne'
+-        simp only [e, expImaginaryMul_zero_left, ofReal_zero, zero_mul, add_zero]
+-        field_simp
+-        ring
++      · rw [Multiset.count_cons_self, Nat.cast_succ, add_comm]
++        apply mean
++        refine tendsto_const_nhds.congr' ?_
++        filter_upwards [eventually_gt_atTop (1 : ℝ)] with x hx
++        exact (div_self (ofReal_ne_zero.2 (Real.log_pos hx).ne')).symm
+     · have zu : (u : ℂ) ≠ 0 := ofReal_ne_zero.2 z
+       refine ⟨fun t => (u * I * (1 + u * I))⁻¹ * expImaginaryMul u (Real.log t) + Φ t, fun t h => ⟨?_, cont t h⟩, ?_⟩
+       · convert ((hasDerivAt_expImaginaryMul_log u h).const_mul (u * I * (1 + u * I) : ℂ)⁻¹).add (d t h).1 using 1
+@@ -141,17 +148,8 @@
+         simp only [e]
+         push_cast
+         field_simp
+-      · have := ((bd (1 + u * I)⁻¹).add (bd (u * I * (1 + u * I))⁻¹)).add l
+-        rw [zero_add, zero_add] at this
+-        rw [Multiset.count_cons_of_ne (Ne.symm z)]
+-        refine this.congr' ?_
+-        filter_upwards [eventually_gt_atTop 0] with x hx
+-        have : (x : ℂ) ≠ 0 := ofReal_ne_zero.2 hx.ne'
+-        simp only [e, ← add_div]
+-        congr 1
+-        generalize (u * I * (1 + u * I) : ℂ)⁻¹ = c
+-        field_simp
+-        ring
++      · rw [Multiset.count_cons_of_ne (Ne.symm z), ← zero_add ((T.count 0 : ℕ) : ℂ)]
++        exact mean _ 0 (bd _)
+ 
+ theorem log_mean_seq (c : ℕ → ℂ) (c0 : c 0 = 0) (T : Multiset ℝ)
+     (h : (fun x : ℝ => ∑ k ∈ Icc 0 ⌊x⌋₊, c k - main T x) =O[atTop] fun x : ℝ => √x * Real.log x ^ 2) :
