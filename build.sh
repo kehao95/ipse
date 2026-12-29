@@ -11,6 +11,8 @@ compile -c core/kernel.cpp -o "$out/kernel.o"
 compile -c record.cpp -o "$out/record.o"
 compile main.cpp "$out/kernel.o" "$out/record.o" -o "$out/ipse"
 if [ "${2-}" = --verifier-only ]; then exit 0; fi
+compile l2/layers.cpp "$out/kernel.o" "$out/record.o" -o "$out/ipse-l2"
+if [ "${2-}" = --l2 ]; then exit 0; fi
 compile explore/network.cpp "$out/kernel.o" -o "$out/network"
 if [ "${2-}" = --network-only ]; then exit 0; fi
 compile explore/prove.cpp "$out/kernel.o" "$out/record.o" -o "$out/prove"

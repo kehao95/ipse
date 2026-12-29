@@ -24,6 +24,8 @@ Ipse 取自拉丁语。我们借 *idem* 指形态上的相同，借 *ipse* 追�
 
 **H0–H3 已有参考实现。** [选型与元理论](FOUNDATIONS.md)比较了两种核验方式。[内核](core/kernel.cpp)按 [SPEC](SPEC.md) 检查显式证明，已用一个手写引理完成下文的两题交接。仓库根目录执行 `sh test.sh` 可复核。
 
+**[L2 无剪枝推演](l2/README.md)** 从同一组符号和局部变量生成全部合乎作用域的项，逐项交给内核。可以只观察最初几层，保留同一目标的每一份证明。用 `sh build.sh /tmp/ipse-bin --l2` 和 `sh l2/small.sh /tmp/ipse-bin` 复核小例子。
+
 **[H4 首轮探索](explore/README.md)** 从展开的首题证明中重新提炼出了同一引理。执行 `sh explore/run.sh` 可复核。匹配器仍拿到了完整的第二题证明，自动求解与同预算增解留给[后续检验](PLAN.md#3-交接之后再检验发现能力)。
 
 **[跨题推演网络](bootstrap/README.md)** 先执行 `lake exe cache get` 准备 Mathlib，随后执行 `sh bootstrap/run.sh` 可在临时副本中移除 14 条 Lean 证明，重新求证并生成单个 [`.ipse` 网络文件](bootstrap/NETWORK.md)。Ipse 从证明中抽出的子引理，让后题可以在新进程里接着解。四道独立小题中，三道可证题的通过数由 1 道增至 3 道，另一道有反例的题仍未决。

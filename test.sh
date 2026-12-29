@@ -7,6 +7,7 @@ trap 'rm -rf "$tmp"' EXIT
 sh build.sh "$tmp/bin"
 cd "$tmp"
 bin/rules
+sh "$src/l2/small.sh" "$tmp/bin"
 bin/records "$tmp"
 bin/live-terms
 bin/live-store
