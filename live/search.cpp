@@ -140,6 +140,8 @@ void task(Store& db,const string& op,const string& args,bool urgent=false) {
     db.enqueue(op+" "+args,op,args,urgent);
 }
 
+constexpr auto composition = "compose.v1";
+
 // Activation has its own sequence: an old sleeping item may be the last
 // party to arrive. At that moment it must see *all* prior active items.
 void activate(Store& db,const string& id) {
@@ -147,10 +149,12 @@ void activate(Store& db,const string& id) {
     const auto seq=to_string(db.last_id());
     task(db,"scan",seq+" 0",true);
     auto role=first(db,"SELECT need,origin FROM items WHERE id=?",{id});
+    if (!role[0].empty() && db.pass_enabled(composition))
+        task(db,"rules",seq+" 0");
     if (role[0]=="$pi") task(db,"seek",id+" 1 "+seq);
     // Catch function obligations already attempted before an import. Pin
     // the horizon, so resuming never observes a different set of inputs.
-    if ((role[1]=="import" || role[1]=="law") && !db.rows(
+    if ((role[1]=="import" || role[1]=="law" || role[1]=="compose") && !db.rows(
             "SELECT 1 FROM active WHERE owner=(SELECT owner FROM items WHERE id=?) "
             "AND need='$pi' AND seq<? LIMIT 1",{id,seq}).empty())
         task(db,"wake",seq+" 0",true);
@@ -175,6 +179,19 @@ void scan(Store& db,const string& seq,const string& cursor) {
         pair(r[1],r[3],a[0],a[2]);
     }
     if (rows.size()==page) task(db,"scan",seq+" "+rows.back()[0]);
+}
+
+// A rule may meet itself. Each later activation owns the pair and tries
+// both directions. A missed or interrupted check never refutes the goal.
+void rules(Store& db,const string& seq,const string& cursor) {
+    const auto a=first(db,"SELECT item,owner FROM active WHERE seq=?",{seq});
+    auto rows=db.rows("SELECT seq,item FROM active WHERE owner=? AND need<>'' "
+                      "AND seq>? AND seq<=? ORDER BY seq LIMIT "+to_string(page),{a[1],cursor,seq});
+    for (const auto& r:rows) {
+        task(db,"compose",a[0]+" "+r[1]);
+        if (r[1]!=a[0]) task(db,"compose",r[1]+" "+a[0]);
+    }
+    if (rows.size()==page) task(db,"rules",seq+" "+rows.back()[0]);
 }
 
 struct Proposal {
@@ -239,7 +256,7 @@ void organize(Store& db,const string& owner,const string& id,const Proposal& p) 
 
 void share(Store& db,const string& owner,const string& dst,const string& policy,
            const string& id,const string& op) {
-    if (policy=="instances" && op=="extract") return;
+    if (policy=="instances" && (op=="extract" || op=="compose")) return;
     task(db,"import",id+" "+dst,true);
     if (op=="apply" && policy!="instances") task(db,"extract",id+" "+owner);
 }
@@ -279,7 +296,7 @@ void publish(Store& db,const string& owner,const Proposal& p,const Job& job,
         db.rows("SELECT 1 FROM uses WHERE item=? AND operation!='extract' LIMIT 1",{id}).empty())) {
         organize(db,owner,id,p);
     }
-    if (job.kind=="apply" || job.kind=="extract" || job.kind=="seek") {
+    if (job.kind=="apply" || job.kind=="extract" || job.kind=="seek" || job.kind=="compose") {
         for (const auto& r:db.rows("SELECT dst,policy FROM links WHERE src=? AND enabled=1", {owner}))
             share(db,owner,r[0],r[1],id,job.kind);
     }
@@ -351,9 +368,9 @@ Commit compute(Store& db,const Job& job) {
     if (op=="catchup" && a.size()==4) return [&db,a]{
         auto policy=first(db,"SELECT policy FROM links WHERE src=? AND dst=? AND enabled=1",{a[0],a[1]})[0];
         auto rows=db.rows("SELECT id,CASE WHEN max(operation='apply') THEN 'apply' "
-                          "WHEN max(operation='seek') THEN 'seek' ELSE 'extract' END "
+                          "WHEN max(operation='seek') THEN 'seek' WHEN max(operation='compose') THEN 'compose' ELSE 'extract' END "
                           "FROM items JOIN uses ON item=id WHERE owner=? AND id>? AND id<=? "
-                          "AND operation IN ('apply','extract','seek') GROUP BY id ORDER BY id LIMIT "+to_string(page),
+                          "AND operation IN ('apply','extract','seek','compose') GROUP BY id ORDER BY id LIMIT "+to_string(page),
                           {a[0],a[2],a[3]});
         for (const auto& r:rows) share(db,a[0],a[1],policy,r[0],r[1]);
         if (rows.size()==page) task(db,"catchup",a[0]+" "+a[1]+" "+rows.back()[0]+" "+a[3]);
@@ -366,6 +383,7 @@ Commit compute(Store& db,const Job& job) {
         for (const auto& r:waits) task(db,"seek",r[1]+" 1 "+a[0],true);
         if (waits.size()==page) task(db,"wake",a[0]+" "+waits.back()[0]);
     };
+    if (op=="rules") return [&db,a]{ rules(db,a[0],a[1]); };
     if (op=="scan") return [&db,a]{ scan(db,a[0],a[1]); };
     if (op=="distinguish") {
         auto diff=distinguish(item(db,a[1]),item(db,a[0]));
@@ -386,11 +404,18 @@ Commit compute(Store& db,const Job& job) {
     auto b=item(db,a[0]);
     std::optional<Bundle> out;
     string other;
-    if (op=="apply") {
+    if (op=="apply" || op=="compose") {
         other=a[1];
         if (first(db,"SELECT owner FROM items WHERE id=?",{other})[0]!=owner)
             throw std::runtime_error("application across scopes");
-        out=live::apply(b,item(db,other));
+        auto x=item(db,other);
+        if (op=="compose") {
+            auto in=domain(b), result=codomain(x);
+            if (!in || !result) return []{};
+            auto input=key(b.problem,*in), output=key(x.problem,*result);
+            if (input!="*" && output!="*" && input!=output) return []{};
+            out=live::compose(b,x);
+        } else out=live::apply(b,x);
     } else if (op=="seek") {
         const auto depth=std::stoul(a[1]);
         if (!depth || depth>128) throw std::runtime_error("bad depth");
@@ -398,7 +423,7 @@ Commit compute(Store& db,const Job& job) {
         std::vector<Bundle> imports;
         for (const auto& row:db.rows(
                 "SELECT item FROM active JOIN items ON items.id=active.item "
-                "WHERE active.owner=? AND seq<=? AND origin IN ('import','law') AND item!=? ORDER BY seq",
+                "WHERE active.owner=? AND seq<=? AND origin IN ('import','law','compose') AND item!=? ORDER BY seq",
                 {owner,a[2],a[0]}))
             imports.push_back(item(db,row[0]));
         out=seek_argument(b,static_cast<unsigned>(depth),names(omit[0]),imports);
@@ -531,6 +556,10 @@ int run(Store& db,const Budget& b) {
     using Clock=std::chrono::steady_clock;
     const auto start=Clock::now();
     if (!b.until.empty()) question(db,b.until);
+    if (b.compose) db.enable_pass(composition,[&]{
+        for (const auto& row:db.rows("SELECT seq FROM active WHERE need<>'' ORDER BY seq"))
+            task(db,"rules",row[0]+" 0");
+    });
     std::mutex gate;
     std::condition_variable ready;
     std::exception_ptr error;
@@ -615,6 +644,7 @@ void show(Store& db,bool trace) {
     for (const auto& r:db.rows("SELECT name,(SELECT count(*) FROM answers WHERE owner=name),"
                               "(SELECT count(*) FROM items WHERE owner=name) FROM questions ORDER BY name"))
         std::cout<<"question="<<r[0]<<" candidates="<<r[1]<<" items="<<r[2]<<'\n';
+    if (db.pass_enabled(composition)) std::cout<<"enabled="<<composition<<'\n';
     if (!trace) return;
     for (const auto& r:db.rows("SELECT id,payload,state FROM jobs WHERE kind='law' ORDER BY id"))
         std::cout<<"law_job="<<r[0]<<" request=["<<r[1]<<"] state="<<r[2]<<'\n';

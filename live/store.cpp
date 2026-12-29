@@ -29,6 +29,9 @@ struct Table {
     const char* sql;
 };
 
+// Optional extension. Opening an older workspace never migrates it.
+constexpr char pass_schema[] = "CREATE TABLE store_passes (name TEXT PRIMARY KEY NOT NULL)";
+
 constexpr Table schema[] = {
     {"store_meta",
      "CREATE TABLE store_meta (singleton INTEGER PRIMARY KEY CHECK(singleton=1), "
@@ -414,6 +417,30 @@ void Store::acquire() {
         throw;
     }
     lease_ = fd;
+}
+
+bool Store::pass_enabled(const std::string& pass) {
+    std::lock_guard lock(mutex_);
+    if (!mailbox_field(pass)) throw std::invalid_argument("invalid pass identifier");
+    const auto table = rows("SELECT sql FROM sqlite_master WHERE type='table' AND name='store_passes'");
+    if (table.empty()) return false;
+    if (table.front().front() != pass_schema) throw std::runtime_error("workspace pass schema mismatch");
+    return !rows("SELECT 1 FROM store_passes WHERE name=?", {pass}).empty();
+}
+
+void Store::enable_pass(const std::string& pass, std::function<void()> backfill) {
+    std::lock_guard lock(mutex_);
+    if (lease_ < 0) throw std::logic_error("enabling a pass requires the run lease");
+    if (!sqlite3_get_autocommit(db_)) throw std::logic_error("enabling a pass requires its own transaction");
+    transaction([&] {
+        if (rows("SELECT 1 FROM sqlite_master WHERE type='table' AND name='store_passes'").empty())
+            exec(pass_schema);
+        if (pass_enabled(pass)) return;
+        // Commit the cut and its pending work atomically. A marker only
+        // means that the pass is enabled, never that a job has succeeded.
+        exec("INSERT INTO store_passes(name) VALUES(?)", {pass});
+        backfill();
+    });
 }
 
 bool Store::enqueue(const std::string& unique_key, const std::string& kind,

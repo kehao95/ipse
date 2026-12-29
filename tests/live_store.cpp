@@ -49,6 +49,58 @@ struct Sandbox {
     ~Sandbox() { std::filesystem::remove_all(path); }
 };
 
+void backfill(const std::filesystem::path& dir) {
+    const auto db = (dir / "pass.ipse").string();
+    const auto copy = (dir / "pass-copy.ipse").string();
+    {
+        Store store(db);
+        assert(!store.pass_enabled("compose.v1"));
+        assert(store.rows("SELECT 1 FROM sqlite_master WHERE name='store_passes'").empty());
+        assert(fails([&] { store.enable_pass("compose.v1", [] {}); }));
+        store.acquire();
+        assert(fails([&] { store.enable_pass("", [] {}); }));
+        store.transaction([&] {
+            assert(fails([&] { store.enable_pass("compose.v1", [] {}); }));
+        });
+        assert(fails([&] {
+            store.enable_pass("compose.v1", [&] {
+                assert(store.pass_enabled("compose.v1"));
+                assert(store.enqueue("compose.v1 1 2", "compose", "1 2"));
+                throw std::runtime_error("interrupted backfill");
+            });
+        }));
+        assert(!store.pass_enabled("compose.v1"));
+        assert(store.rows("SELECT 1 FROM jobs").empty());
+
+        store.enable_pass("compose.v1", [&] {
+            assert(store.enqueue("compose.v1 1 2", "compose", "1 2"));
+        });
+        store.enable_pass("compose.v1", [] { std::abort(); });
+        assert(!store.pass_enabled("compose.v2"));
+        store.backup(copy);
+    }
+    // A durable activation can still have work due. Reopening or taking
+    // over a backup must neither drop nor recreate the old pair.
+    for (const auto& path : {db, copy}) {
+        Store resumed(path, false);
+        assert(resumed.pass_enabled("compose.v1"));
+        resumed.acquire();
+        resumed.enable_pass("compose.v1", [] { std::abort(); });
+        const auto pending = resumed.take();
+        assert(pending && pending->kind == "compose" && pending->payload == "1 2");
+        assert(resumed.complete(*pending, [] {}));
+        resumed.enable_pass("compose.v1", [] { std::abort(); });
+        assert(!resumed.take());
+        resumed.enable_pass("compose.v2", [&] {
+            assert(resumed.enqueue("compose.v2 1 2", "compose", "1 2"));
+        });
+        assert(resumed.pass_enabled("compose.v2"));
+        const auto next = resumed.take();
+        assert(next && next->id != pending->id);
+        assert(resumed.complete(*next, [] {}));
+    }
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -60,6 +112,7 @@ int main(int argc, char** argv) {
         return 0;
     }
     const Sandbox sandbox;
+    backfill(sandbox.path);
     const auto db = (sandbox.path / "work.ipse").string();
     const auto snapshot = (sandbox.path / "snapshot.ipse").string();
     const auto unrelated = (sandbox.path / "unrelated.ipse").string();

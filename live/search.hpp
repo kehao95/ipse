@@ -7,6 +7,7 @@ namespace ipse::live {
 struct Budget {
     long long steps = 10000, ms = 0, bytes = 0;
     unsigned workers = 1;
+    bool compose = false;
     std::string until;
 };
 void init(Store&);
