@@ -18,6 +18,8 @@ lean +leanprover/lean4:v4.34.1 -DwarningAsError=true "$work/replay/Replay.lean"
 (cd data/gln && python3 ../gln-pilot/count_lean.py)
 ```
 
+给上面的 `distill_slices.py` 加 `--directed` 可另开两个空白工作区，只给各自的类型化题面，检验 Ipse 能否从目标反推到共同的 `Data`。脚本保存请求轨迹，将新找到的证明独立重放，并在 `Replay.lean` 中把证明项还原为实际的 Lean 合取投影。这项回归只覆盖从原定理抽出的投影链。
+
 ## 原始 Lean 证明读取
 
 使用上游指定的 Lean 与 Mathlib 版本编译 `Results/AllFields/Covers/Continuity.lean`。`continuous_conj` 与 `continuous_scalar` 的原始内核项均经 Ipse 的 `Portable.certify` 检查并序列化。它们只依赖 `propext`、`Classical.choice`、`Quot.sound`。见 `Inspect.lean` 和导出的 JSON。现有 `distill` 只接收原生证明包，Lean 内核项的直接简并仍需桥接。

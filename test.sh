@@ -12,6 +12,7 @@ bin/live-terms
 bin/live-store
 python3 "$src/tests/live_search.py" "$tmp/bin/ipse-live" "$tmp/bin/ipse"
 python3 "$src/tests/live_growth.py" "$tmp/bin/ipse-live" "$tmp/bin/ipse"
+python3 "$src/tests/live_goals.py" "$tmp/bin/ipse-live" "$tmp/bin/ipse"
 sh "$src/tests/live_resume.sh" "$tmp/bin/ipse-live" "$tmp/bin/ipse"
 sh "$src/tests/network.sh" "$tmp/bin/network"
 sh "$src/tests/prove.sh" "$tmp/bin/prove" "$tmp/bin/ipse"

@@ -399,6 +399,19 @@ std::optional<Bundle> compose(const Bundle& outer, const Bundle& inner) {
     return plug(outer, inner, Plug::rule);
 }
 
+std::optional<Problem> prerequisite(const Bundle& rule, Problem target) {
+    Rewrite rewrite(target);
+    const auto slot=rewrite.fresh();
+    Bundle identity{target, {{}, lam(slot,target.goal,v(slot))}};
+    identity.problem.goal=arrow(target.goal,target.goal);
+    // Composing with the identity checks the result at a fresh arbitrary
+    // input. Matching the head of a dependent result alone is insufficient.
+    auto continuation=compose(identity,rule);
+    if (!continuation) return std::nullopt;
+    target.goal=continuation->problem.goal->left;
+    return target;
+}
+
 std::optional<Bundle> transfer(const Bundle& src, const Problem& dst) {
     auto trace = verify(src);
     if (trace.status != Status::accept || !authorized(src, dst, trace)) return std::nullopt;

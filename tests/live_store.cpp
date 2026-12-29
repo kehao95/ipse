@@ -126,9 +126,12 @@ int main(int argc, char** argv) {
     assert(actual == expected);
 
     assert(fails([&] { Store absent(db, false); }));
-    std::ofstream(unrelated) << "ipse1\n";
+    const std::string foreign_record = "ipse1\n";
+    std::ofstream(unrelated, std::ios::binary) << foreign_record;
     assert(fails([&] { Store wrong(unrelated); }));
-    assert(std::filesystem::file_size(unrelated) == 7);
+    std::ifstream foreign_file(unrelated, std::ios::binary);
+    const std::string preserved{std::istreambuf_iterator<char>(foreign_file), {}};
+    assert(preserved == foreign_record);
     const auto empty = (sandbox.path / "empty.ipse").string();
     std::ofstream{empty}.close();
     assert(fails([&] { Store wrong(empty); }));

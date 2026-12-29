@@ -5,9 +5,10 @@ import re
 import subprocess
 import sys
 
-if len(sys.argv) != 4:
-    sys.exit("usage: python3 distill_slices.py GLN_ROOT IPSE_BIN NEW_OUTPUT_DIR")
-G, B, D = (pathlib.Path(arg).resolve() for arg in sys.argv[1:])
+if len(sys.argv) != 4 and (len(sys.argv) != 5 or sys.argv[4] != '--directed'):
+    sys.exit("usage: python3 distill_slices.py GLN_ROOT IPSE_BIN NEW_OUTPUT_DIR [--directed]")
+G, B, D = (pathlib.Path(arg).resolve() for arg in sys.argv[1:4])
+directed = len(sys.argv) == 5
 S = (G / 'Results/Main.lean').read_text()
 D.mkdir()
 os.chdir(D)
@@ -123,6 +124,25 @@ for i,(lab,(params,original,goal)) in enumerate(sources.items(),1):
     leanOps['shared']='(shared '+fieldParams+')'
     lean.append(f'theorem rebuilt{lab} {ps} : {goal} := '+render(rebuilt))
     lean.append(f'#print axioms rebuilt{lab}')
+    if directed:
+        # Give the live engine only the question and its authorized rules.
+        # The original and rebuilt proof bundles stay out of this workspace.
+        db = f'directed{lab}.ipse'
+        question_file = f'{lab}.q'
+        run('ipse-live','add',db,lab,question_file)
+        print(run('ipse-live','run',db,'--directed','--workers','1','--steps','1000'),flush=True)
+        trace = run('ipse-live','show',db,'--trace')
+        put(f'directed{lab}.trace',trace)
+        if ' premise=' not in trace or 'goal @Data' not in trace:
+            raise RuntimeError(f'no reverse request for Data in {lab}')
+        proof = f'directed{lab}.proof'
+        checked = f'directed{lab}.bundle'
+        print(run('ipse-live','proof',db,lab,question_file,proof),flush=True)
+        run('ipse','check',question_file,proof,'--save',checked)
+        run('ipse','replay',question_file,checked)
+        body = tmatch.search((D/proof).read_text())[1]
+        lean.append(f'theorem directed{lab} {ps} : {goal} := '+render(body))
+        lean.append(f'#print axioms directed{lab}')
 lean.append('#print axioms shared')
 lean.append('end')
 put('Replay.lean','\n'.join(lean))

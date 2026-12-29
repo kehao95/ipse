@@ -143,6 +143,24 @@ void task(Store& db,const string& op,const string& args,bool urgent=false) {
 
 constexpr auto composition = "compose.v1";
 constexpr auto online = "distill.v1";
+constexpr auto directed = "directed.v1";
+
+void apply_task(Store& db,const string& rule,const string& input,bool focused) {
+    const auto args=rule+" "+input;
+    task(db,"apply",args,focused);
+    // A request can arrive after this pair entered the ordinary queue.
+    if (focused)
+        db.exec("UPDATE jobs SET urgent=1 WHERE unique_key=? AND state='ready' AND urgent=0",
+                {"apply "+args});
+}
+
+bool requested(Store& db,const string& rule) {
+    return !db.rows("SELECT 1 FROM request_routes WHERE rule=? LIMIT 1",{rule}).empty();
+}
+
+void new_root(Store& db,const string& owner) {
+    if (db.pass_enabled(directed)) task(db,"request-root",owner,true);
+}
 
 // Activation has its own sequence: an old sleeping item may be the last
 // party to arrive. At that moment it must see *all* prior active items.
@@ -154,6 +172,10 @@ void activate(Store& db,const string& id,const string& result="*") {
     auto role=first(db,"SELECT need,origin FROM items WHERE id=?",{id});
     if (!role[0].empty() && db.pass_enabled(composition))
         task(db,"rules",seq+" 0");
+    if (!role[0].empty() && db.pass_enabled(directed)) {
+        const auto hi=first(db,"SELECT coalesce(max(id),0) FROM requests")[0];
+        if (hi!="0") task(db,"request-wake",seq+" 0 "+hi,true);
+    }
     if (role[0]=="$pi") task(db,"seek",id+" 1 "+seq);
     // Catch function obligations already attempted before an import. Pin
     // the horizon, so resuming never observes a different set of inputs.
@@ -207,9 +229,11 @@ void scan(Store& db,const string& seq,const string& cursor) {
         "((need<>'' AND (need=? OR need='*' OR ?='*')) OR "
         "(?<>'' AND (head=? OR head='*' OR ?='*'))) ORDER BY seq LIMIT "+to_string(page),
         {a[1],cursor,seq,a[2],a[2],a[3],a[3],a[3]});
+    const bool goals=db.pass_enabled(directed);
     auto pair=[&](const string& f,const string& need,const string& x,const string& head) {
-        if (!need.empty() && (need==head || head=="*" || need=="*"))
-            task(db,"apply",f+" "+x,true);
+        if (need.empty() || (need!=head && head!="*" && need!="*")) return;
+        if (goals) apply_task(db,f,x,requested(db,f));
+        else task(db,"apply",f+" "+x,true);
     };
     for (const auto& r:rows) {
         pair(a[0],a[3],r[1],r[2]);
@@ -249,6 +273,68 @@ void rules(Store& db,const string& seq,const string& cursor,const string& direct
     };
     if (direction.empty() || direction=="inner") meet(false);
     if (direction.empty() || direction=="outer") meet(true);
+}
+
+void enable_directed(Store& db) {
+    db.enable_pass(directed,[&]{
+        db.exec(R"sql(
+CREATE TABLE requests(
+ id INTEGER PRIMARY KEY, owner TEXT NOT NULL REFERENCES questions,
+ question TEXT NOT NULL, head TEXT NOT NULL, UNIQUE(owner,question));
+CREATE INDEX requests_by_head ON requests(owner,head,id);
+CREATE TABLE request_routes(
+ target INTEGER NOT NULL REFERENCES requests, premise INTEGER NOT NULL REFERENCES requests,
+ rule INTEGER NOT NULL REFERENCES items, job INTEGER UNIQUE NOT NULL REFERENCES jobs,
+ PRIMARY KEY(target,rule));
+CREATE INDEX routes_by_rule ON request_routes(rule);
+)sql");
+        auto hi=first(db,"SELECT coalesce(max(rowid),0) FROM questions")[0];
+        if (hi!="0") task(db,"request-roots","0 "+hi,true);
+    });
+}
+
+string add_request(Store& db,const string& owner,const string& goal,const string& head) {
+    if (const auto rows=db.rows("SELECT id FROM requests WHERE owner=? AND question=?",{owner,goal});
+        !rows.empty()) return rows[0][0];
+    db.exec("INSERT INTO requests(owner,question,head) VALUES(?,?,?)",{owner,goal,head});
+    const auto id=to_string(db.last_id());
+    const auto hi=first(db,"SELECT coalesce(max(seq),0) FROM active")[0];
+    if (hi!="0") task(db,"request-scan",id+" 0 "+hi,true);
+    return id;
+}
+
+// Each new request sees earlier rules, and every later rule sees earlier
+// requests. The same pair has one job even if the searches overlap.
+void request_scan(Store& db,const Row& a) {
+    const auto req=first(db,"SELECT owner,head FROM requests WHERE id=?",{a[0]});
+    const auto rows=db.rows("SELECT seq,item FROM active WHERE owner=? AND seq>? AND seq<=? "
+                            "AND need<>'' AND (result=? OR result='*' OR ?='*') "
+                            "ORDER BY seq LIMIT "+to_string(page),{req[0],a[1],a[2],req[1],req[1]});
+    for (const auto& row:rows) task(db,"request-route",a[0]+" "+row[1],true);
+    if (rows.size()==page && rows.back()[0]!=a[2])
+        task(db,"request-scan",a[0]+" "+rows.back()[0]+" "+a[2],true);
+}
+
+void request_wake(Store& db,const Row& a) {
+    const auto rule=first(db,"SELECT item,owner,result FROM active WHERE seq=?",{a[0]});
+    const auto rows=db.rows("SELECT id FROM requests WHERE owner=? AND id>? AND id<=? "
+                            "AND (head=? OR head='*' OR ?='*') "
+                            "ORDER BY id LIMIT "+to_string(page),{rule[1],a[1],a[2],rule[2],rule[2]});
+    for (const auto& row:rows) task(db,"request-route",row[0]+" "+rule[0],true);
+    if (rows.size()==page && rows.back()[0]!=a[2])
+        task(db,"request-wake",a[0]+" "+rows.back()[0]+" "+a[2],true);
+}
+
+// Promote work for supplies that arrived before the route was checked.
+// Later supplies meet the same rule through the regular activation scan.
+void request_feed(Store& db,const Row& a) {
+    const auto rule=first(db,"SELECT owner,need FROM active WHERE item=?",{a[0]});
+    const auto rows=db.rows("SELECT seq,item FROM active WHERE owner=? AND seq>? AND seq<=? "
+                            "AND item!=? AND (head=? OR head='*' OR ?='*') "
+                            "ORDER BY seq LIMIT "+to_string(page),{rule[0],a[1],a[2],a[0],rule[1],rule[1]});
+    for (const auto& row:rows) apply_task(db,a[0],row[1],true);
+    if (rows.size()==page && rows.back()[0]!=a[2])
+        task(db,"request-feed",a[0]+" "+rows.back()[0]+" "+a[2],true);
 }
 
 struct Proposal {
@@ -495,6 +581,37 @@ using Commit = std::function<void()>;
 Commit compute(Store& db,const Job& job) {
     const auto a=tokens(job.payload);
     const auto& op=job.kind;
+    if (op=="request-root" && a.size()==1) {
+        const auto q=opened(question(db,a[0]));
+        return [&db,a,goal=record::encode(q),head=key(q,q.goal)] {
+            add_request(db,a[0],goal,head);
+        };
+    }
+    if (op=="request-roots" && a.size()==2) return [&db,a] {
+        const auto rows=db.rows("SELECT rowid,name FROM questions WHERE rowid>? AND rowid<=? "
+                                "ORDER BY rowid LIMIT "+to_string(page),a);
+        for (const auto& row:rows) new_root(db,row[1]);
+        if (rows.size()==page && rows.back()[0]!=a[1])
+            task(db,"request-roots",rows.back()[0]+" "+a[1],true);
+    };
+    if (op=="request-scan" && a.size()==3) return [&db,a]{ request_scan(db,a); };
+    if (op=="request-wake" && a.size()==3) return [&db,a]{ request_wake(db,a); };
+    if (op=="request-feed" && a.size()==3) return [&db,a]{ request_feed(db,a); };
+    if (op=="request-route" && a.size()==2) {
+        const auto req=first(db,"SELECT owner,question FROM requests WHERE id=?",{a[0]});
+        first(db,"SELECT seq FROM active WHERE item=? AND owner=? AND need<>''",{a[1],req[0]});
+        auto premise=prerequisite(item(db,a[1]),record::parse_question(req[1]));
+        if (!premise) return []{};
+        return [&db,a,owner=req[0],goal=record::encode(*premise),head=key(*premise,premise->goal),job] {
+            const auto input=add_request(db,owner,goal,head);
+            const bool first_route=!requested(db,a[1]);
+            db.exec("INSERT INTO request_routes VALUES(?,?,?,?)",{a[0],input,a[1],to_string(job.id)});
+            if (first_route) {
+                const auto hi=first(db,"SELECT max(seq) FROM active")[0];
+                task(db,"request-feed",a[1]+" 0 "+hi,true);
+            }
+        };
+    }
     if (op=="catchup" && a.size()==4) return [&db,a]{
         auto policy=first(db,"SELECT policy FROM links WHERE src=? AND dst=? AND enabled=1",{a[0],a[1]})[0];
         auto rows=db.rows("SELECT id,CASE WHEN max(operation='apply') THEN 'apply' "
@@ -622,6 +739,7 @@ void add(Store& db,const string& name,const string& file,const string& defer,boo
     db.transaction([&]{
         db.exec("INSERT INTO questions VALUES(?,?,?,?,?)",
                 {name,record::encode(q),join(omit),is_horn?"1":"0",compact?"1":"0"});
+        new_root(db,name);
         for (const auto& b:raw) {
             auto t=b.proof.term;
             if (t->tag==Tag::con && omit.contains(t->name)) {
@@ -672,6 +790,7 @@ void withdraw(Store& db,const string& from,const string& to,const string& givens
     db.transaction([&]{
         db.exec("INSERT INTO questions VALUES(?,?,?,?,0)",
                 {to,record::encode(q),join(omit),horn(q)?"1":"0"});
+        new_root(db,to);
         db.exec("INSERT INTO revisions VALUES(?,?,?)",{to,from,join(cut)});
         db.exec("INSERT INTO links VALUES(?,?,'live',1)",{from,to});
         if (db.pass_enabled(online)) catchup(db,from,to);
@@ -713,6 +832,7 @@ int run(Store& db,const Budget& b) {
         if (hi!="0") task(db,"backfill",string(composition)+" 0 "+hi);
     });
     if (b.distill) enable_online(db);
+    if (b.directed) enable_directed(db);
     std::mutex gate;
     std::condition_variable ready;
     std::exception_ptr error;
@@ -803,6 +923,18 @@ void show(Store& db,bool trace) {
         if (trace) for (const auto& r:db.rows("SELECT law,job,payload FROM discoveries "
                 "JOIN jobs ON jobs.id=job ORDER BY job,law"))
             std::cout<<"discovered="<<r[0]<<" job="<<r[1]<<" target_inputs=["<<r[2]<<"]\n";
+    }
+    if (db.pass_enabled(directed)) {
+        std::cout<<"enabled="<<directed<<'\n';
+        if (trace) {
+            for (const auto& r:db.rows("SELECT id,owner,question FROM requests ORDER BY id")) {
+                const auto goal=r[2].rfind("\ngoal ");
+                std::cout<<"request="<<r[0]<<" owner="<<r[1]<<" "
+                         <<r[2].substr(goal+1,r[2].find('\n',goal+1)-goal-1)<<'\n';
+            }
+            for (const auto& r:db.rows("SELECT target,premise,rule,job FROM request_routes ORDER BY job"))
+                std::cout<<"route="<<r[0]<<" premise="<<r[1]<<" rule="<<r[2]<<" job="<<r[3]<<'\n';
+        }
     }
     if (!trace) return;
     for (const auto& r:db.rows("SELECT id,payload,state FROM jobs WHERE kind='backfill' "
