@@ -281,6 +281,28 @@ void compare_page(Store& db,const string& seq,const string& cursor) {
     if (pairs.size()==page) task(db,"compare",seq+" "+pairs.back()[0]);
 }
 
+// Register only the cut at activation. Visiting old material consumes
+// normal job budget. A page commits its children and successor together.
+// Activations and publications beyond the cut already run the live hooks.
+void backlog(Store& db,const string& pass,const string& cursor,const string& high) {
+    if (!db.pass_enabled(pass)) throw std::runtime_error("inactive backfill");
+    Row last;
+    if (pass==composition) {
+        const auto rows=db.rows("SELECT seq FROM active WHERE seq>? AND seq<=? "
+                                "AND need<>'' ORDER BY seq LIMIT "+to_string(page),{cursor,high});
+        for (const auto& r:rows) task(db,"rules",r[0]+" 0");
+        if (rows.size()==page) last=rows.back();
+    } else if (pass==online) {
+        const auto rows=db.rows("SELECT id,owner FROM items WHERE id>? AND id<=? AND EXISTS "
+            "(SELECT 1 FROM uses WHERE item=items.id AND operation IN ('apply','compose','seek')) "
+            "ORDER BY id LIMIT "+to_string(page),{cursor,high});
+        for (const auto& r:rows) route(db,r[1],r[0]);
+        if (rows.size()==page) last=rows.back();
+    } else throw std::runtime_error("unknown backfill");
+    if (!last.empty() && last[0]!=high)
+        task(db,"backfill",pass+" "+last[0]+" "+high);
+}
+
 void enable_online(Store& db) {
     db.enable_pass(online,[&]{
         prepare_theory(db);
@@ -292,10 +314,8 @@ CREATE TABLE discoveries(
  job INTEGER NOT NULL REFERENCES jobs, law INTEGER NOT NULL REFERENCES laws,
  PRIMARY KEY(job,law));
 )sql");
-        for (const auto& row:db.rows("SELECT id,owner FROM items WHERE EXISTS "
-                "(SELECT 1 FROM uses WHERE item=items.id AND operation IN ('apply','compose','seek')) "
-                "ORDER BY id"))
-            route(db,row[1],row[0]);
+        auto hi=first(db,"SELECT coalesce(max(id),0) FROM items")[0];
+        if (hi!="0") task(db,"backfill",string(online)+" 0 "+hi);
     });
 }
 
@@ -428,6 +448,8 @@ Commit compute(Store& db,const Job& job) {
         for (const auto& r:rows) share(db,a[0],a[1],policy,r[0],r[1]);
         if (rows.size()==page) task(db,"catchup",a[0]+" "+a[1]+" "+rows.back()[0]+" "+a[3]);
     };
+    if (op=="backfill" && a.size()==3)
+        return [&db,a]{ backlog(db,a[0],a[1],a[2]); };
     if (op=="distill" && a.size()==3) {
         for (size_t i=1;i<3;++i)
             first(db,"SELECT seq FROM inbox WHERE target=? AND item=?",{a[0],a[i]});
@@ -627,8 +649,8 @@ int run(Store& db,const Budget& b) {
     const auto start=Clock::now();
     if (!b.until.empty()) question(db,b.until);
     if (b.compose) db.enable_pass(composition,[&]{
-        for (const auto& row:db.rows("SELECT seq FROM active WHERE need<>'' ORDER BY seq"))
-            task(db,"rules",row[0]+" 0");
+        auto hi=first(db,"SELECT coalesce(max(seq),0) FROM active")[0];
+        if (hi!="0") task(db,"backfill",string(composition)+" 0 "+hi);
     });
     if (b.distill) enable_online(db);
     std::mutex gate;
@@ -723,6 +745,9 @@ void show(Store& db,bool trace) {
             std::cout<<"discovered="<<r[0]<<" job="<<r[1]<<" target_inputs=["<<r[2]<<"]\n";
     }
     if (!trace) return;
+    for (const auto& r:db.rows("SELECT id,payload,state FROM jobs WHERE kind='backfill' "
+                               "AND state!='done' ORDER BY id"))
+        std::cout<<"backfill_job="<<r[0]<<" pass_cursor_limit=["<<r[1]<<"] state="<<r[2]<<'\n';
     for (const auto& r:db.rows("SELECT id,payload,state FROM jobs WHERE kind='law' ORDER BY id"))
         std::cout<<"law_job="<<r[0]<<" request=["<<r[1]<<"] state="<<r[2]<<'\n';
     for (const auto& r:db.rows("SELECT job,reason FROM blocked ORDER BY job"))
