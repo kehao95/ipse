@@ -16,6 +16,7 @@ OUTLINE = {
 def audit_variant(cwd, module, group, lean_path, strict=True):
     """Compile and audit a complete source variant in its own directory."""
     cwd = cwd.resolve()
+    source_path = Path(*module.split(".")).with_suffix(".lean")
     seen = ", ".join(f'"{name}"' for name in group)
     source = f"""import {module}
 import Portable
@@ -51,7 +52,7 @@ run_meta do
     compile_args = [*LEAN]
     if strict:
         compile_args += ["-DwarningAsError=true"]
-    compiled = subprocess.run([*compile_args, "-o", module + ".olean", module + ".lean"],
+    compiled = subprocess.run([*compile_args, "-o", str(source_path.with_suffix(".olean")), str(source_path)],
                               cwd=cwd, env=env, text=True, capture_output=True, timeout=90)
     (cwd / "compile.log").write_text(compiled.stdout + compiled.stderr)
     compiled.check_returncode()
@@ -63,7 +64,7 @@ run_meta do
     (cwd / "audit.log").write_text(audited.stdout + audited.stderr)
     audited.check_returncode()
     interface = json.loads((cwd / f"{module}.interface.json").read_bytes())
-    text = (cwd / f"{module}.lean").read_bytes()
+    text = (cwd / source_path).read_bytes()
     nodes = int(re.search(r"affected_proof_nodes=(\d+)", audited.stdout)[1])
     return interface, (len(text.splitlines()), len(text)), nodes
 

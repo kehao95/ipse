@@ -1,0 +1,150 @@
+{
+  "verdict": "shorter checked joint plan",
+  "selected": {
+    "routes": {
+      "EndomorphismLifts.comp": "reassoc",
+      "EndomorphismLifts.base": "reassoc",
+      "EndomorphismLifts.trans": "reassoc",
+      "WeakPushout.exists_desc_of": "reassoc",
+      "PrismIdentity.hP_rec": "refactored",
+      "PrismIdentity.dH_eq_tail_sub_dH_cons": "refactored",
+      "PrismIdentity.hP_one": "refactored",
+      "PrismIdentity.prism": "refactored"
+    },
+    "requires": {
+      "EndomorphismLifts.comp": [
+        "mathlib-reassoc"
+      ],
+      "EndomorphismLifts.base": [
+        "mathlib-reassoc"
+      ],
+      "EndomorphismLifts.trans": [
+        "mathlib-reassoc"
+      ],
+      "WeakPushout.exists_desc_of": [
+        "mathlib-reassoc"
+      ],
+      "PrismIdentity.hP_rec": [
+        "alternatingSum_succ"
+      ],
+      "PrismIdentity.dH_eq_tail_sub_dH_cons": [
+        "alternatingSum_succ"
+      ],
+      "PrismIdentity.hP_one": [],
+      "PrismIdentity.prism": [
+        "dH_cons"
+      ]
+    },
+    "units": {
+      "alternatingSum_succ": 249,
+      "dH_cons": 215,
+      "mathlib-reassoc": 0
+    },
+    "bytes": 15986,
+    "status": "accepted"
+  },
+  "original_bytes": 16371,
+  "selected_bytes": 15986,
+  "independent_selection": {
+    "bytes": 16020,
+    "same_types_and_axioms": true,
+    "routes": {
+      "EndomorphismLifts.comp": "reassoc",
+      "EndomorphismLifts.base": "reassoc",
+      "EndomorphismLifts.trans": "reassoc",
+      "WeakPushout.exists_desc_of": "reassoc",
+      "PrismIdentity.hP_rec": "original",
+      "PrismIdentity.dH_eq_tail_sub_dH_cons": "original",
+      "PrismIdentity.hP_one": "refactored",
+      "PrismIdentity.prism": "refactored"
+    }
+  },
+  "states": 323,
+  "remaining_lower_bound": 15991,
+  "attempts": [
+    {
+      "routes": {
+        "EndomorphismLifts.comp": "reassoc",
+        "EndomorphismLifts.base": "reassoc",
+        "EndomorphismLifts.trans": "reassoc",
+        "WeakPushout.exists_desc_of": "reassoc",
+        "PrismIdentity.hP_rec": "refactored",
+        "PrismIdentity.dH_eq_tail_sub_dH_cons": "refactored",
+        "PrismIdentity.hP_one": "refactored",
+        "PrismIdentity.prism": "refactored"
+      },
+      "requires": {
+        "EndomorphismLifts.comp": [
+          "mathlib-reassoc"
+        ],
+        "EndomorphismLifts.base": [
+          "mathlib-reassoc"
+        ],
+        "EndomorphismLifts.trans": [
+          "mathlib-reassoc"
+        ],
+        "WeakPushout.exists_desc_of": [
+          "mathlib-reassoc"
+        ],
+        "PrismIdentity.hP_rec": [
+          "alternatingSum_succ"
+        ],
+        "PrismIdentity.dH_eq_tail_sub_dH_cons": [
+          "alternatingSum_succ"
+        ],
+        "PrismIdentity.hP_one": [],
+        "PrismIdentity.prism": [
+          "dH_cons"
+        ]
+      },
+      "units": {
+        "alternatingSum_succ": 249,
+        "dH_cons": 215,
+        "mathlib-reassoc": 0
+      },
+      "bytes": 15986,
+      "status": "accepted"
+    }
+  ],
+  "modules": {
+    "Results/AllFields/ProperMotives/EndomorphismLifts.lean": {
+      "public_declarations": 7,
+      "original_lines_bytes_nodes": [
+        62,
+        2461,
+        8653
+      ],
+      "selected_lines_bytes_nodes": [
+        62,
+        2389,
+        8971
+      ]
+    },
+    "ArtinConjecture/GaloisFields/HomologicalAlgebra/ShapiroLemma/PrismIdentity.lean": {
+      "public_declarations": 14,
+      "original_lines_bytes_nodes": [
+        125,
+        5755,
+        594849
+      ],
+      "selected_lines_bytes_nodes": [
+        121,
+        5466,
+        475907
+      ]
+    },
+    "ArtinConjecture/AllFieldsProofs/GammaSpaces/GammaSpaceHomotopyCategory/WeakPushout.lean": {
+      "public_declarations": 1,
+      "original_lines_bytes_nodes": [
+        108,
+        8155,
+        549883163
+      ],
+      "selected_lines_bytes_nodes": [
+        108,
+        8131,
+        549795319
+      ]
+    }
+  }
+}

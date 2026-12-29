@@ -1,0 +1,112 @@
+--- a/Results/AllFields/ProperMotives/EndomorphismLifts.lean
++++ b/Results/AllFields/ProperMotives/EndomorphismLifts.lean
+@@ -16,13 +16,13 @@
+ include h
+
+ theorem comp (h' : b ≫ π = π ≫ d) : (a ≫ b) ≫ π = π ≫ c ≫ d := by
+-  rw [Category.assoc, h', ← Category.assoc, h, Category.assoc]
++  rw [Category.assoc, h', reassoc_of% h]
+
+ theorem base {S : Scheme.{0}} {f : X ⟶ S} (hc : c ≫ f = f) : a ≫ π ≫ f = π ≫ f := by
+-  rw [← Category.assoc, h, Category.assoc, hc]
++  rw [reassoc_of% h, hc]
+
+ theorem trans {S : Scheme.{0}} {f : X ⟶ S} {s : S ⟶ S} (hc : c ≫ f = f ≫ s) : a ≫ π ≫ f = (π ≫ f) ≫ s := by
+-  rw [← Category.assoc, h, Category.assoc, hc, Category.assoc]
++  rw [reassoc_of% h, hc, Category.assoc]
+
+ theorem apply (y : Y) : π (a y) = c (π y) := by
+   rw [← Scheme.Hom.comp_apply, h, Scheme.Hom.comp_apply]
+--- a/ArtinConjecture/GaloisFields/HomologicalAlgebra/ShapiroLemma/PrismIdentity.lean
++++ b/ArtinConjecture/GaloisFields/HomologicalAlgebra/ShapiroLemma/PrismIdentity.lean
+@@ -33,19 +33,18 @@
+     · rw [dif_neg (by omega), dif_neg h]
+       congr 1; ext; simp; omega
+
++private lemma alternatingSum_succ {n : ℕ} (f : Fin (n + 1) → V) :
++    (∑ j, (-1 : ℤ) ^ j.val • f j) = f 0 - ∑ j : Fin n, (-1 : ℤ) ^ j.val • f j.succ := by
++  simp [Fin.sum_univ_succ, pow_succ, sub_eq_add_neg, Finset.sum_neg_distrib]
++
+ lemma hP_rec (S : X → X) {n : ℕ} (Φ : (Fin (n + 3) → X) → V) (x : Fin (n + 2) → X) :
+     hP S Φ x = Φ (Fin.cons (S (x 0)) x) - hP S (fun z => Φ (Fin.cons (S (x 0)) z)) (Fin.tail x) := by
+-  unfold hP
+-  rw [Fin.sum_univ_succ, prism_zero₃]
+-  simp only [Fin.val_zero, pow_zero, one_smul, Fin.val_succ, pow_succ, mul_neg, mul_one, neg_smul,
+-    Finset.sum_neg_distrib, sub_eq_add_neg, prism_succ]
++  simp only [hP, alternatingSum_succ, prism_zero₃, prism_succ]
+
+ lemma dH_eq_tail_sub_dH_cons {n : ℕ} (Φ : (Fin (n + 2) → X) → V) (x : Fin (n + 3) → X) :
+     dH Φ x = Φ (Fin.tail x) - dH (fun z => Φ (Fin.cons (x 0) z)) (Fin.tail x) := by
+   unfold dH
+-  rw [Fin.sum_univ_succ]
+-  simp only [Fin.val_zero, pow_zero, one_smul, Fin.val_succ, pow_succ, mul_neg, mul_one, neg_smul,
+-    Finset.sum_neg_distrib, sub_eq_add_neg]
++  rw [alternatingSum_succ]
+   have h1 : x ∘ Fin.succAbove 0 = Fin.tail x := by funext k; simp [Fin.tail]
+   have h2 : ∀ j : Fin (n + 2), x ∘ j.succ.succAbove = Fin.cons (x 0) (Fin.tail x ∘ j.succAbove) := by
+     intro j; funext k
+@@ -81,9 +80,7 @@
+
+ lemma hP_one (S : X → X) (Φ : (Fin 2 → X) → V) (z : Fin 1 → X) :
+     hP S Φ z = Φ (Fin.cons (S (z 0)) z) := by
+-  unfold hP
+-  rw [Fin.sum_univ_succ, Fin.sum_univ_zero, add_zero, prism_zero₃]
+-  simp
++  simp [hP, prism_zero₃]
+
+ lemma cons_S_tail (S : X → X) {n : ℕ} (x : Fin (n + 1) → X) :
+     (Fin.cons (S (x 0)) (S ∘ Fin.tail x) : Fin (n + 1) → X) = S ∘ x := by
+@@ -92,15 +89,19 @@
+   · simp
+   · simp [Fin.tail]
+
++private lemma dH_cons {n : ℕ} (Φ : (Fin (n + 2) → X) → V) (a : X)
++    (x : Fin (n + 2) → X) :
++    dH Φ (Fin.cons a x) = Φ x - dH (fun z => Φ (Fin.cons a z)) x := by
++  rw [dH_eq_tail_sub_dH_cons]
++  simp
++
+ theorem prism (S : X → X) (n : ℕ) (Φ : (Fin (n + 2) → X) → V) (x : Fin (n + 2) → X) :
+     dH (hP S Φ) x + hP S (dH Φ) x = Φ x - Φ (S ∘ x) := by
+   induction n with
+   | zero =>
+     rw [homogeneousDifferential_fin_one, hP_one, hP_one, hP_rec]
+-    have e1 : (fun z : Fin 2 → X => dH Φ (Fin.cons (S (x 0)) z)) =
+-        fun z => Φ z - dH (fun w => Φ (Fin.cons (S (x 0)) w)) z := by
+-      funext z; rw [dH_eq_tail_sub_dH_cons]; simp
+-    rw [e1, hP_sub, homotopy_zero, dH_eq_tail_sub_dH_cons, homogeneousDifferential_fin_one]
++    rw [funext (dH_cons Φ (S (x 0))), hP_sub, homotopy_zero,
++      dH_eq_tail_sub_dH_cons, homogeneousDifferential_fin_one]
+     simp only [Fin.cons_zero, Fin.tail_cons]
+     rw [← cons_S_tail S x, hP_one]
+     simp only [Fin.tail]
+@@ -110,16 +111,11 @@
+     have e1 : (fun z : Fin (n + 1) → X => hP S Φ (Fin.cons (x 0) z)) =
+         fun z => Φ (Fin.cons (S (x 0)) (Fin.cons (x 0) z)) - hP S (fun w => Φ (Fin.cons (S (x 0)) w)) z := by
+       funext z; rw [hP_rec]; simp
+-    have e2 : (fun z : Fin (n + 3) → X => dH Φ (Fin.cons (S (x 0)) z)) =
+-        fun z => Φ z - dH (fun w => Φ (Fin.cons (S (x 0)) w)) z := by
+-      funext z; rw [dH_eq_tail_sub_dH_cons]; simp
+-    rw [e1, e2, dH_fun_sub, hP_sub]
++    rw [e1, funext (dH_cons Φ (S (x 0))), dH_fun_sub, hP_sub]
+     have h3 := ih (fun w => Φ (Fin.cons (S (x 0)) w)) (Fin.tail x)
+     have h4 := dH_eq_tail_sub_dH_cons (fun w => Φ (Fin.cons (S (x 0)) w)) x
+     simp only [cons_S_tail] at h3
+-    rw [dH_eq_tail_sub_dH_cons Φ (Fin.cons (S (x 0)) x)]
+-    simp only [Fin.tail_cons, Fin.cons_zero]
+-    rw [h4, eq_sub_of_add_eq h3]
++    rw [dH_cons Φ (S (x 0)) x, h4, eq_sub_of_add_eq h3]
+     abel
+
+ end ArtinGaloisProofs.ShapiroLemma
+--- a/ArtinConjecture/AllFieldsProofs/GammaSpaces/GammaSpaceHomotopyCategory/WeakPushout.lean
++++ b/ArtinConjecture/AllFieldsProofs/GammaSpaces/GammaSpaceHomotopyCategory/WeakPushout.lean
+@@ -36,7 +36,7 @@
+     rw [pushout.condition, Functor.map_comp, reassoc_of% hc, Functor.map_comp]
+   have hA : (toHo p I).map (f ≫ βb ≫ pushout.inl sb sc) = (toHo p I).map (g ≫ γc ≫ pushout.inr sb sc) := by
+     rw [CategoryTheory.Functor.map_comp (toHo p I) f, CategoryTheory.Functor.map_comp (toHo p I) g, ← hbt, ← hct,
+-      ← Category.assoc, h, Category.assoc]
++      reassoc_of% h]
+   obtain ⟨C', Z₂, i, j, r, s', H', hij, hir, hjr, hr, hs', -, hiH, hjH⟩ := hbrown _ _ hA
+   have : Mono i := by
+     have e : coprod.inl ≫ coprod.desc i j = i := coprod.inl_desc i j
