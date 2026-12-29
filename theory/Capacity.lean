@@ -5,7 +5,7 @@ import Mathlib.SetTheory.Cardinal.Finite
 /-! How many summary values are needed to handle every allowed continuation?
 The argument counts occupied classes, never all possible label names. -/
 
-namespace Horos.History
+namespace Ipse.History
 variable {H Z Y O A : Type}
 
 noncomputable def width (π : H → Z) := Nat.card (Set.range π)
@@ -239,4 +239,4 @@ theorem skipped_width {Z : Type} (π : Fin 3 → Z) (ok : cycle.Closed π) :
   exact Subtype.ext (constant a b)
 
 end CapacityExample
-end Horos.History
+end Ipse.History

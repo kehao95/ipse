@@ -8,9 +8,9 @@ case "$(lean --version)" in
     "Lean (version 4.36.0,"*) ;;
     *) echo 'Use Lean v4.36.0 with the matching Mathlib build.' >&2; exit 1 ;;
 esac
-packages=${HOROS_PACKAGES:-$root/.lake/packages}
+packages=${IPSE_PACKAGES:-$root/.lake/packages}
 if [ ! -d "$packages/mathlib/.lake/build/lib/lean/Mathlib" ]; then
-    echo 'Run lake exe cache get at the project root, or set HOROS_PACKAGES to a Lake packages directory with prebuilt Mathlib v4.36.0.' >&2
+    echo 'Run lake exe cache get at the project root, or set IPSE_PACKAGES to a Lake packages directory with prebuilt Mathlib v4.36.0.' >&2
     exit 1
 fi
 packages=$(cd "$packages" && pwd -P)
@@ -22,6 +22,6 @@ for dir in "$packages"/*/.lake/build/lib/lean; do
 done
 
 # Topological order shared by the clean check and both bootstrap passes.
-theory_modules='Discovery History Binding Residual Series
+theory_modules='Discovery Local History Binding Residual Series
 Frontier Network Table Greedy Cost Fair Schedule Choices Growth
 Projection Observation Capacity Defect Split Relaxation Preparation Withdrawal'

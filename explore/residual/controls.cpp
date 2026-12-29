@@ -4,7 +4,7 @@
 #include <iostream>
 
 namespace {
-using namespace horos;
+using namespace ipse;
 using record::Bundle;
 
 const T real = c("Real"), dist = c("Dist"), add = c("Add"), eq = c("EqR");
@@ -139,13 +139,13 @@ int main(int argc, char** argv) try {
         std::cerr << "usage: controls SOURCE.question METRIC.question OUTDIR\n";
         return 2;
     }
-    const auto source = horos::record::question(argv[1]);
+    const auto source = ipse::record::question(argv[1]);
     const std::filesystem::path out(argv[3]);
     std::filesystem::create_directories(out);
     write_case(out / "double", double_case(source));
     write_case(out / "zero", zero_case(source));
     write_case(out / "chain", chain_case(source));
-    const auto metric=horos::record::question(argv[2]);
+    const auto metric=ipse::record::question(argv[2]);
     write_case(out / "mid", midpoint_case(metric));
     write_case(out / "weighted", weighted_case(metric));
     write_case(out / "readout", readout_case(metric));

@@ -1,10 +1,10 @@
 import Query
 import Delivered
 import Ledger
-open Lean Meta HorosBridge
+open Lean Meta IpseBridge
 
 run_meta do
-  let orig ← getConstInfo ``Horos.Discovery.shortcut
+  let orig ← getConstInfo ``Ipse.Discovery.shortcut
   let .thmInfo output ← getConstInfo ``recovered | throwError "missing exported theorem"
   unless ← isDefEq output.type orig.type do throwError "target changed"
   Portable.certify orig.type output.value

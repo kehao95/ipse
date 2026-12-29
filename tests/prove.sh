@@ -2,8 +2,8 @@
 # The oracle knows only which premises overlap, never how to prove the goal.
 set -eu
 prove=${1:?absolute path to prove}
-verify=${2:?absolute path to horos}
-work=$(mktemp -d /tmp/horos-prove.XXXXXXXX)
+verify=${2:?absolute path to ipse}
+work=$(mktemp -d /tmp/ipse-prove.XXXXXXXX)
 trap 'rm -rf "$work"' EXIT
 cd "$work"
 
@@ -34,7 +34,7 @@ for l in 0 1 2 3 4 5 6 7; do
     for r in 0 1 2 3 4 5 6 7; do
         name=$l-$r
         {
-            echo 'horos1 question'
+            echo 'ipse1 question'
             echo 'symbol D T'
             echo 'symbol L P @D T'
             echo 'symbol R P @D T'
@@ -83,7 +83,7 @@ test ! -e tiny.p
 # Outer locals supply a tempting but wrong design. Each fresh argument
 # must be used with the local evidence introduced for that same argument.
 cat >scope.q <<'EOF'
-horos1 question
+ipse1 question
 symbol A T
 symbol B P @A T
 symbol C P @A T
@@ -104,13 +104,13 @@ sed 's/^goal .*/goal P @A A @E #5/' scope.q >invalid.q
 expect 1 "$prove" invalid.q invalid.p
 test ! -e invalid.p
 # All names resolve, but a concrete object cannot be used as a type.
-printf '%s\n' 'horos1 question' 'symbol D T' 'given d @D' 'goal @d' end >ill.q
+printf '%s\n' 'ipse1 question' 'symbol D T' 'given d @D' 'goal @d' end >ill.q
 expect 1 "$prove" ill.q ill.p
 test ! -e ill.p
 
 # The first slot in a declaration and the first local slot are independent.
 # Repeated occurrences in one result require exactly the same substitution.
-printf '%s\n' 'horos1 question' 'symbol D T' 'symbol Pair P @D P @D T' \
+printf '%s\n' 'ipse1 question' 'symbol D T' 'symbol Pair P @D P @D T' \
     'given diag P @D A A @Pair #0 #0' 'local @D' 'local @D' \
     'goal A A @Pair #0 #1' end >off.q
 pending off
@@ -121,7 +121,7 @@ expect 1 "$verify" check off.q on.p
 
 # The required function now occurs inside another premise. Its fresh
 # assumptions must be discharged before applying the outer rule.
-printf '%s\n' 'horos1 question' 'symbol X T' 'symbol Y T' 'symbol Z T' \
+printf '%s\n' 'ipse1 question' 'symbol X T' 'symbol Y T' 'symbol Z T' \
     'symbol W T' 'given f P @X @Y' 'given g P @Y @Z' \
     'given use P P @X @Z @W' 'goal @W' end >nested.q
 solve nested
@@ -130,7 +130,7 @@ grep -q '^used assumption use$' log
 # A later premise observes the supplied function itself. Its eta expansion
 # has the right function type, but it does not satisfy the same predicate.
 cat >eta.q <<'EOF'
-horos1 question
+ipse1 question
 symbol A T
 symbol B T
 symbol K P P @A @B T
@@ -173,7 +173,7 @@ test ! -e truncated.p
 # The shallow path doubles the previous proof at each level. The 40-step
 # chain has only 81 proof nodes, independently of whether that path exists.
 {
-    echo 'horos1 question'
+    echo 'ipse1 question'
     i=0
     while [ "$i" -le 18 ]; do echo "symbol A$i T"; i=$((i+1)); done
     i=0
@@ -200,7 +200,7 @@ sed 's/^goal @A18/goal @A6/; s/^given ender P @B39 @A18/given ender P @B39 @A6/'
 solve short
 cmp short.p slim.p
 
-printf '%s\n' 'horos1 question' 'symbol X T' 'symbol Y T' \
+printf '%s\n' 'ipse1 question' 'symbol X T' 'symbol Y T' \
     'given f P @X @Y' 'given g P @Y @X' 'goal @Y' end >cycle.q
 pending cycle
 sed '/^goal/i\
@@ -208,4 +208,4 @@ given start @X
 ' cycle.q >started.q
 solve started
 grep -q '^used assumption start$' log
-echo 'Horos search: 64 shared-witness questions, withdrawal, scope, function identity, output, cost and cycle checks passed'
+echo 'Ipse search: 64 shared-witness questions, withdrawal, scope, function identity, output, cost and cycle checks passed'

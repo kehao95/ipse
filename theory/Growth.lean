@@ -4,7 +4,7 @@ import Greedy
 import Table
 import Schedule
 
-namespace Horos
+namespace Ipse
 
 /-! A frozen slice names particular answers. Labels are positions in this
 list, never a global enumeration of all possible questions. This projection
@@ -259,4 +259,4 @@ theorem needs_new (old new : Method Q E) (tests : Finset Q)
   obtain ⟨test, ok⟩ := checked accept B hq
   exact Finset.mem_filter.mpr ⟨test, h q test ok⟩
 end Trial
-end Horos
+end Ipse

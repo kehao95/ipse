@@ -1,0 +1,102 @@
+# Ipse 怎样接续一场推演
+
+一条推演可以在原题尚未解完时帮到另一题。工作区需要记住这条路用了什么、还缺什么，以及哪些问题正在等它。内核只需回答交来的构造是否满足另行给定的原题。
+
+## 从一次等待到两条路线
+
+给出 $f:A\to C$、$g:B\to C$、$k:C\to G$ 和 $a:A$、$b:B$。先找到 $f(a)$，就可以填上 $k$ 正在等待的 $C$，得到 $k(f(a))$。现在另一条路找到 $g(b)$。
+
+- 如果只要一份证明，可以先把第二个 $C$ 放在一旁。工作区仍保留它的构造。
+- 如果还要支持撤回前提，试着保留第二条路的依据。去掉 $a$ 后，第一份构造失效，第二份仍通过核验。这是对“两个 $C$ 可以共用一次处理”的反例。
+- 工作区让第二个 $C$ 重新参与配对，唤醒原先等待它的 $k$。于是 $k(g(b))$ 也能交付。原题和撤回 $a$ 的新题分别核验。
+
+这个过程只在受限的原子规则上自动区分支持。一次构造在某个环境下失效，尚不足以断言该环境中没有其他证明。[原生搜索](search.cpp)保存构造、应用、依赖与区分依据。[证明操作](terms.cpp)负责把引理代入接收题，并按同一组绑定核查。若接收题缺少授权，发送方已有的证明不能替它补上。
+
+## 理论简并
+
+给出两份原证 $g(f(u(a)))$ 和 $g(f(v(b)))$。它们先用不同的方法得到一个 $A$，再沿 $f:A\to B$ 和 $g:B\to C$ 得到 $C$。比较这两棵证明树，可以在出现差异的位置引入参数 $x:A$，得到 $\lambda x.\,g(f(x))$。把 $u(a)$ 和 $v(b)$ 分别代回去，两份推导都要恢复。这让一个只有 $c:A$ 和同一对规则的新问题也能复用这段推导。
+
+工作区里已有答案时，直接指定题名。`distill` 读取所选题的全部已交付答案，`theory` 列出引理编号、不同来源数、目标类型、所需声明和证明项。
+
+```sh
+build/ipse-live distill research.ipse left right
+build/ipse-live theory research.ipse
+```
+
+也可以从[两份独立证明](../examples/distill)开始。下例在新工作区中用 `1` 指第一条引理，已有工作区请用 `distill` 打印的 `law` 编号。
+
+```sh
+sh build.sh build --live
+work=$(mktemp -d)
+db="$work/research.ipse"
+p=examples/distill
+build/ipse check "$p/left.q" "$p/left.proof" --save "$work/left.bundle"
+build/ipse check "$p/right.q" "$p/right.proof" --save "$work/right.bundle"
+build/ipse-live distill "$db" --files \
+  "$p/left.q" "$work/left.bundle" "$p/right.q" "$work/right.bundle"
+build/ipse-live theory "$db" 1 "$work/export"
+build/ipse replay "$work/export/law.question" "$work/export/law.bundle"
+build/ipse replay "$p/left.q" "$work/export/1.rebuilt.bundle"
+build/ipse replay "$p/right.q" "$work/export/2.rebuilt.bundle"
+```
+
+`theory` 会从保存的原证和替换位置重新构造每个实例，核对原题、声明依赖和整份证明的定义相等性。导出目录必须尚不存在。`ipse replay` 可以脱离工作区逐份核验引理和实例。要确认它们对应你原来提出的问题，请保留独立的原题文件。
+
+把引理接入第三题时，`--defer f,g` 让搜索暂不从这两条规则起步，题面仍授权使用它们。若删去其中一条或更改它的类型，`use` 会拒绝引入这条引理。`use` 将请求存入工作区，下一次 `run` 继续处理。
+
+```sh
+build/ipse-live add "$db" next "$p/next.q" --defer f,g
+build/ipse-live use "$db" 1 next
+build/ipse-live run "$db" --until next
+build/ipse-live proof "$db" next "$p/next.q" "$work/next.proof"
+build/ipse check "$p/next.q" "$work/next.proof"
+```
+
+[当前提炼器](../explore/distill.cpp)比较给足参数的应用项，也尝试[从单份证明抽出的候选](../explore/README.md)。差异两侧都重复时才共享同一个参数，参数的类型可以依赖前面的参数。候选须有参数并保留至少两次 `given` 引用。它只保留引理实际引用的声明及其依赖，不声称找到了逻辑上的最弱前提。
+
+一条引理至少要能还原两份不同的推导。展开证明内部定义、化简函数应用、去掉未用声明和局部变量后相同的推导只计一次。没有找到这样的引理会报告 `unresolved`。这项操作只处理原生证明包和工作区答案，尚未直接读取 Lean 证明。
+
+## 中断后接手
+
+在仓库根目录构建。工作区工具依赖 SQLite 3，独立核验器可用 `--verifier-only` 单独构建。下面用仓库里的第一组原题示范交接。该目标也能独立解出，不能凭本例认定用了新引理。
+
+```sh
+sh build.sh build --live
+work=$(mktemp -d)
+db="$work/research.ipse"
+pair=tests/live_holdout/01
+build/ipse-live add "$db" source "$pair/source.q"
+build/ipse-live add "$db" target "$pair/target.q"
+build/ipse-live link "$db" source target live
+build/ipse-live run "$db" --steps 10
+build/ipse-live show "$db" --trace
+build/ipse-live backup "$db" "$work/saved.ipse"
+```
+
+换一个进程，拿原工作区或一致性备份继续。把下列路径替换为上一步的临时目录。
+
+```sh
+work=/path/to/the/saved/directory
+db="$work/saved.ipse"
+q=tests/live_holdout/01/target.q
+build/ipse-live run "$db" --workers 1 --steps 128 --until target
+build/ipse-live proof "$db" target "$q" "$work/target.proof"
+build/ipse check "$q" "$work/target.proof" --save "$work/target.bundle"
+build/ipse replay "$q" "$work/target.bundle"
+```
+
+`link` 只开通所写方向。默认 `live` 可以在源题完成前发布引理，`instances` 仅交接实例，`after-root` 等到源题已有答案。加题时传 `--compact` 可推迟区分，随后用 `refine DB NAME` 开启补查。用 `withdraw DB OLD NEW a` 保留旧题并创建去掉给定前提 $a$ 的新题。导出新题的答案时要提供对应的新题面。
+
+## 哪些东西能带走
+
+| 材料 | 保存的内容 | 谁来读 |
+| --- | --- | --- |
+| SQLite 工作区 `research.ipse` | 题面、证明、绑定、待办、尝试、发布与检查点 | `ipse-live` |
+| [文本快照](../bootstrap/NETWORK.md) `network.ipse` | 首行为 `ipse1 network` 的有序片段、选择和跨题引用 | `network` 检查结构，Lean 复核领域证明 |
+| 原题和证明包 | 可独立核验的具体交付 | `ipse replay` |
+
+同一时刻一个原生调度进程持有写入权。提交结果和后续任务在同一事务内完成，恢复时重新派发未提交的尝试。搬迁活动数据库请用 `backup`，直接复制主文件可能丢失仍在 WAL 中的更新。Lean 接手续用原题和步骤重建局部环境，重验已处理的发布前缀。
+
+`--steps` 限制本次全体工作者的派工次数，`--ms` 和 `--bytes` 在派工前检查，已发出的工作仍可完成。到限、没有可派任务和缺少可交付证据均不构成否证。格式改名涉及记录头、SQLite 标识和 Lean 声明身份。请保留旧工作区原件，单改扩展名无法迁移内容。
+
+更多细节见[完整计划](../PLAN.md)、[持久化设计](../PERSISTENCE.md)与 [Lean 交接](../bootstrap/README.md)。

@@ -1,7 +1,7 @@
 import Bridge
 import Network
-open Horos
+open Ipse
 theorem admit_request {J U : Type} (book : Rules J U) (small large : Finset U)
     (request : J) (fee : ℕ)
     (available : small ⊆ large) (ok : book.leaf request small fee) :
-    ∃ k, book.Tree large request k ∧ k = fee := by horos_prove
+    ∃ k, book.Tree large request k ∧ k = fee := by ipse_prove

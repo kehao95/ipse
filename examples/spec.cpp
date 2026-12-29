@@ -1,6 +1,6 @@
 #include "examples.hpp"
 
-namespace horos {
+namespace ipse {
 namespace {
 
 void shared_examples(std::vector<Example>& examples) {
@@ -498,4 +498,4 @@ std::vector<Example> spec_examples() {
     representation_examples(examples);
     return examples;
 }
-} // namespace horos
+} // namespace ipse

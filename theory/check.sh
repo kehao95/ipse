@@ -4,7 +4,7 @@ set -eu
 root=$(cd "$(dirname "$0")/.." && pwd -P)
 . "$root/theory/env.sh"
 cd "$root/theory"
-out=$(mktemp -d /tmp/horos-theory.XXXXXXXX)
+out=$(mktemp -d /tmp/ipse-theory.XXXXXXXX)
 trap 'rm -rf "$out"' EXIT
 export LEAN_PATH="$out$libs"
 for m in $theory_modules; do

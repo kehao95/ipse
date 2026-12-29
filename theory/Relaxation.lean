@@ -9,7 +9,7 @@ flow exists or that a discrete step preserves the projector constraints. -/
 
 noncomputable section
 open scoped Matrix Matrix.Norms.Frobenius
-namespace Horos.Relaxation
+namespace Ipse.Relaxation
 
 variable {H I : Type} [Fintype H] [Fintype I]
 variable {P C V : Matrix H H ℝ}
@@ -87,4 +87,4 @@ theorem continuous_exact_constant {T : Type} [TopologicalSpace T] [PreconnectedS
   exact fin.not_infinite ((isPreconnected_range cont).infinite_of_nontrivial
     ⟨p s, ⟨s,rfl⟩, p t, ⟨t,rfl⟩, ne⟩)
 
-end Horos.Relaxation
+end Ipse.Relaxation

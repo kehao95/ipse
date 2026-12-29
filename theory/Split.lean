@@ -7,7 +7,7 @@ import Mathlib.Tactic.Positivity
 /-! Splitting a nonempty class adds one direction to its averaging operator.
 The error reduction concerns a specified real observation on a finite sample. -/
 
-namespace Horos.Split
+namespace Ipse.Split
 
 noncomputable section
 
@@ -286,4 +286,4 @@ theorem proj_error_drop (hA : A.Nonempty) (hB : B.Nonempty) (hd : Disjoint A B)
 
 end
 
-end Horos.Split
+end Ipse.Split

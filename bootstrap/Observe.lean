@@ -1,4 +1,4 @@
-/-! Inserted by observe.sh in Horos.Series.Bits, immediately after separates.
+/-! Inserted by observe.sh in Ipse.Series.Bits, immediately after separates.
 Rows from the external search are data. Only Bool/list/pair literals reach the
 kernel. Failure to find another collision supplies no proof of uniqueness. -/
 private abbrev Row := Bool × List Bool × List Bool

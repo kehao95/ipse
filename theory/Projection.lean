@@ -8,7 +8,7 @@ values contribute to the dimension. -/
 
 noncomputable section
 open scoped Classical
-namespace Horos.Projection
+namespace Ipse.Projection
 
 variable {H Z : Type} [Fintype H] (π : H → Z)
 
@@ -18,12 +18,12 @@ private def fiber (z : Z) : Finset H := Finset.univ.filter fun k => π k = z
 def avg (f : H → ℝ) (h : H) : ℝ :=
   ((fiber π (π h)).card : ℝ)⁻¹ * ∑ k ∈ fiber π (π h), f k
 
-theorem avg_depends (f : H → ℝ) : Horos.History.Depends π (avg π f) := by
+theorem avg_depends (f : H → ℝ) : Ipse.History.Depends π (avg π f) := by
   intro h k e
   unfold avg
   rw [e]
 
-theorem avg_eq_iff (f : H → ℝ) : avg π f = f ↔ Horos.History.Depends π f := by
+theorem avg_eq_iff (f : H → ℝ) : avg π f = f ↔ Ipse.History.Depends π f := by
   constructor
   · intro eq
     exact eq ▸ avg_depends π f
@@ -109,4 +109,4 @@ theorem proj_rank : (proj π).rank = Nat.card (Set.range π) := by
       rw [Matrix.mul_assoc, collect_spread, Matrix.mul_one]
     _ ≤ _ := Matrix.rank_mul_le_left _ _
 
-end Horos.Projection
+end Ipse.Projection

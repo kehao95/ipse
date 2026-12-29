@@ -7,7 +7,7 @@ The support family itself can still be exponentially large. -/
 
 noncomputable section
 open scoped Classical
-namespace Horos.Withdrawal
+namespace Ipse.Withdrawal
 open History Projection
 variable {U : Type} [Fintype U] [DecidableEq U] (P : Finset U → Prop)
 
@@ -164,4 +164,4 @@ theorem conjunction [Nonempty U] :
   rw [profile_width P inc, sets, Finset.card_insert_of_notMem, Finset.card_singleton]
   exact fun h => Finset.univ_nonempty.ne_empty (Finset.mem_singleton.mp h).symm
 
-end Horos.Withdrawal
+end Ipse.Withdrawal

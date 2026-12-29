@@ -3,7 +3,7 @@ import Cost
 /-! Asynchronous relaxation of proof-tree prices. The rules and available
 materials stay fixed. There is no bound on message delay or tie-breaking. -/
 
-namespace Horos.Rules
+namespace Ipse.Rules
 
 variable {J U : Type} (R : Rules J U) (D : Finset U)
 
@@ -69,4 +69,4 @@ theorem Fair.uniform [Fintype J] (h : R.Fair D quote) :
   refine ⟨Finset.univ.sup time, ?_⟩
   exact fun n hn j => stable j n ((Finset.le_sup (f := time) (Finset.mem_univ j)).trans hn)
 
-end Horos.Rules
+end Ipse.Rules

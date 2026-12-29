@@ -1,10 +1,10 @@
 # 从 Lean 自举到跨题复用
 
-**Horos 从证明途中截取一段推理，把它实际用到的局部条件变成参数。** 新题可以换对象、换局部变量名、换用途。只要能在新环境里重建同一份构造，并且补齐剩余条件，就能沿用这段推理。
+**Ipse 从证明途中截取一段推理，把它实际用到的局部条件变成参数。** 新题可以换对象、换局部变量名、换用途。只要能在新环境里重建同一份构造，并且补齐剩余条件，就能沿用这段推理。
 
 ## 一个没有预先命名的引理
 
-在 [Discovery](../theory/Discovery.lean) 中，`Offers.mono` 证明扩大可用构造集会保留已有答案。Horos 在证明这道题时，取出其中一个归纳分支，闭合后得到如下条件构造。这里省略了类型参数。
+在 [Discovery](../theory/Discovery.lean) 中，`Offers.mono` 证明扩大可用构造集会保留已有答案。Ipse 在证明这道题时，取出其中一个归纳分支，闭合后得到如下条件构造。这里省略了类型参数。
 
 $$
 N ⊆ M,\quad \mathrm{link}(r)\in N,\quad
@@ -13,7 +13,7 @@ N ⊆ M,\quad \mathrm{link}(r)\in N,\quad
 \mathrm{Offers}(M,P,r.\mathrm{build}(y)).
 $$
 
-这个分支已经用不上「原来在 $N$ 中得到 $y$」的证明。归纳假设变成了一个独立前提，只要后来者能在 $M$ 中给出 $y$ 即可。第二题 `shortcut` 正好需要这一点。Horos 在同一棵树中两次使用这条引理，分别绑定到两个不同构造。搜索器没有收到应该截取哪一段、如何给它命名或在哪道题使用的指示。
+这个分支已经用不上「原来在 $N$ 中得到 $y$」的证明。归纳假设变成了一个独立前提，只要后来者能在 $M$ 中给出 $y$ 即可。第二题 `shortcut` 正好需要这一点。Ipse 在同一棵树中两次使用这条引理，分别绑定到两个不同构造。搜索器没有收到应该截取哪一段、如何给它命名或在哪道题使用的指示。
 
 [对照](controls.sh)在独立 Lean 进程中给出同一份后题。保留原有规则，空历史和仅整题历史都需要 21 个证明项标记，加入子证明后为 17 个。暂不把 `Offers.apply` 列为后题直接可用的规则，整题历史未决，子证明历史仍能接通。`History.refineAt_preserves` 暂不列出 `Prod.ext` 后也能接通，证明从原来的 15 个标记增至 19 个。**历史引理内部仍然使用这些规则。对照撤掉的是直接搜索入口，没有撤掉数学依据。** 标记数不计建立候选网络、载入证明体与核验的开销。
 
@@ -24,7 +24,7 @@ $$
 ```sh
 sh bootstrap/run.sh
 
-net="$work/evidence/network.horos"
+net="$work/evidence/network.ipse"
 "$work/bin/network" "$net"
 sh bootstrap/run.sh --replay "$net"
 sh examples/lean/run.sh "$work"
@@ -32,13 +32,13 @@ sh bootstrap/transfer.sh "$work"
 sh bootstrap/grow.sh "$work" "$net" bootstrap/cases/A.lean
 ```
 
-- [自举](run.sh)在临时目录冻结一份去掉 14 个证明体的源码。12 条由 Horos 求应用树，另 2 条由[观察程序](observe.cpp)找区分见证，再由 [Lean](Observe.lean) 对任意历史证明另一字符不能区分。全部理论模块重新编译并[检查公理](../theory/Audit.lean)。第二轮关掉两个 C++ 搜索器，用新目录重建并逐字节对照。
-- 单个 `.horos` 文件足以传递本批证据。完整复验还需要相同的源码、[目标表](targets)和工具链。也能传 `--replay "$work/evidence"` 额外核对逐题文件。只读网络结构可独立执行 `sh build.sh /tmp/horos-view --network-only` 后运行 `/tmp/horos-view/network "$net"`，无需 Lean。
-- [续题](grow.sh)以原网络为前缀，在新的 `branch=...` 目录中生成 `network.horos`。后题可继续从这里出发。前缀用 `-` 表示空网络，可连续给多个受信的 Lean 文件，每题在新进程执行。设置 `HOROS_SNAPSHOT="$branch/network.horos"` 并用同一个前缀与题面再跑，可重放成功的扩展。新题写法见 [A](cases/A.lean)，领域定义由 Lean 导入。请用初次完整自举输出的工作目录作第一个参数。
+- [自举](run.sh)在临时目录冻结一份去掉 14 个证明体的源码。12 条由 Ipse 求应用树，另 2 条由[观察程序](observe.cpp)找区分见证，再由 [Lean](Observe.lean) 对任意历史证明另一字符不能区分。全部理论模块重新编译并[检查公理](../theory/Audit.lean)。第二轮关掉两个 C++ 搜索器，用新目录重建并逐字节对照。
+- 单个 `.ipse` 文件足以传递本批证据。完整复验还需要相同的源码、[目标表](targets)和工具链。也能传 `--replay "$work/evidence"` 额外核对逐题文件。只读网络结构可独立执行 `sh build.sh /tmp/ipse-view --network-only` 后运行 `/tmp/ipse-view/network "$net"`，无需 Lean。
+- [续题](grow.sh)以原网络为前缀，在新的 `branch=...` 目录中生成 `network.ipse`。后题可继续从这里出发。前缀用 `-` 表示空网络，可连续给多个受信的 Lean 文件，每题在新进程执行。设置 `IPSE_SNAPSHOT="$branch/network.ipse"` 并用同一个前缀与题面再跑，可重放成功的扩展。新题写法见 [A](cases/A.lean)，领域定义由 Lean 导入。请用初次完整自举输出的工作目录作第一个参数。
 
 ## 冻结后首次运行的四道题
 
-以下首次运行的顺序据实验记录整理。当前仓库能复核公开题的结果，不能独立核实当时的封存时序。独立出题者提前封存题面。冻结方法后，每题从同一网络单独分支，搜索预算与原题相同，不接收同批其他题的结果。表中数字是 Horos 应用树的标记数。四个策略由 `HOROS_POLICY` 选择。
+以下首次运行的顺序据实验记录整理。当前仓库能复核公开题的结果，不能独立核实当时的封存时序。独立出题者提前封存题面。冻结方法后，每题从同一网络单独分支，搜索预算与原题相同，不接收同批其他题的结果。表中数字是 Ipse 应用树的标记数。四个策略由 `IPSE_POLICY` 选择。
 
 | 题目 | 空历史 none | 仅整题 roots | 仅子证明 parts | 全部 all |
 | --- | ---: | ---: | ---: | ---: |

@@ -7,7 +7,7 @@
 
 namespace {
 
-using namespace horos;
+using namespace ipse;
 namespace fs = std::filesystem;
 
 void require(bool condition, std::string_view label) {
@@ -91,7 +91,7 @@ void round_trip(const fs::path& dir) {
     const auto proof_text = record::encode(q, p);
     require(question_text == record::encode(renamed), "question encoding is alpha-invariant");
     require(proof_text == record::encode(renamed, renamed_proof), "proof encoding is alpha-invariant");
-    require(proof_text == "horos1 proof\nterm L A @F #0 #2\nend\n",
+    require(proof_text == "ipse1 proof\nterm L A @F #0 #2\nend\n",
             "shadowed name denotes the outside slot in the annotation and the inside slot in the body");
 
     const auto q_file = (dir / "question").string();
@@ -112,7 +112,7 @@ void round_trip(const fs::path& dir) {
             "the shadowing proof uses the outside index and its own bound variable");
 
     const auto alternative = (dir / "existing-local").string();
-    record::save(alternative, "horos1 proof\nterm L A @F #0 #1\nend\n");
+    record::save(alternative, "ipse1 proof\nterm L A @F #0 #1\nend\n");
     const auto restored_local = record::candidate(alternative, decoded_question);
     const auto existing = check(decoded_question, restored_local);
     require(existing.status == Status::accept && existing.locals == std::vector<std::size_t>{0, 1},
@@ -124,7 +124,7 @@ void reader_boundaries(const fs::path& dir) {
     const Problem q{{{"D", type()}}, {{"x", D}}, arrow(D, D)};
     const auto bad_proof = (dir / "bad-proof").string();
     const auto refuse_text = [&](std::string_view label, const std::string& term) {
-        record::save(bad_proof, "horos1 proof\nterm " + term + "\nend\n");
+        record::save(bad_proof, "ipse1 proof\nterm " + term + "\nend\n");
         expect_failure(label, [&] { record::candidate(bad_proof, q); });
     };
     refuse_text("unknown wire tag", "X");
@@ -133,7 +133,7 @@ void reader_boundaries(const fs::path& dir) {
     refuse_text("out-of-range slot", "L @D #2");
     refuse_text("slot is outside its binder body", "L #1 #1");
     refuse_text("slot is missing its index", "#");
-    record::save(bad_proof, "horos1 proof\nterm L @D\n");
+    record::save(bad_proof, "ipse1 proof\nterm L @D\n");
     expect_failure("incomplete wire record", [&] { record::candidate(bad_proof, q); },
                    Failure::missing);
 }
@@ -149,7 +149,7 @@ int main(int argc, char** argv) try {
     writer_boundaries();
     round_trip(dir);
     reader_boundaries(dir);
-    std::cout << "Horos record tests passed\n";
+    std::cout << "Ipse record tests passed\n";
 } catch (const std::exception& e) {
     std::cerr << e.what() << '\n';
     return 1;

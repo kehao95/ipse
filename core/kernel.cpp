@@ -3,7 +3,7 @@
 #include <limits>
 #include <map>
 
-namespace horos {
+namespace ipse {
 namespace {
 
 // Checked syntax is private to a single invocation. Binding indices count
@@ -272,4 +272,4 @@ Result check(const Problem& q, const Proof& p, Limits limits) {
     catch (Result& r) { return std::move(r); }
     catch (const std::bad_alloc&) { return {Status::abort, "memory budget", 0, 0, {}, {}}; }
 }
-} // namespace horos
+} // namespace ipse

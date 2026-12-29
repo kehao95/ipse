@@ -6,7 +6,7 @@
 #include <utility>
 #include <vector>
 
-namespace horos {
+namespace ipse {
 
 // Input trees distinguish bound references from names in the signature.
 // Binder names are for authors and diagnostics only.
@@ -93,4 +93,4 @@ struct Result {
 };
 Result check(const Problem&, const Proof&, Limits = {});
 
-} // namespace horos
+} // namespace ipse

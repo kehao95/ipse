@@ -3,12 +3,12 @@
 set -eu
 export LC_ALL=C
 cd "$(dirname "$0")/../.."
-work=$(mktemp -d /tmp/horos-residual-run.XXXXXXXX)
+work=$(mktemp -d /tmp/ipse-residual-run.XXXXXXXX)
 echo "work=$work"
 sh explore/run.sh > "$work/h4.log"
 up=$(sed -n '1s/^work=//p' "$work/h4.log")
 id=$(sed -n 's/^recovered=//p' "$work/h4.log")
-v=$up/bin/horos
+v=$up/bin/ipse
 for t in freeze search controls; do
     "${CXX:-c++}" -std=c++20 -Wall -Wextra -Werror -pedantic -I. -Icore ${CXXFLAGS:--O2} \
         "explore/residual/$t.cpp" "$up/bin/kernel.o" "$up/bin/record.o" -o "$work/$t"
@@ -40,12 +40,12 @@ done
 ./freeze gap.question base problems/base.target
 (cd problems && shasum -a 256 *.question *.target) > seal
 (cd problems && shasum -a 256 -c - <<'SEALED'
-179b400b25a66529c84dd3a876b454066df015e1124d73815d98aedb1be4cf3b  mid.question
-6d935fb4d9766f6bbcce47345d8036e114064823a59a4b3f36b21612535cb1b5  mid.target
-7a92ee6bde3b60b5fedfa8edff3d395eb9db50229489bc72bbdda8ca116dedf4  weighted.question
-27405cdda8993936d062498102652368ea38b658f71a79795c883b9ab8c00a5e  readout.question
-30b4194f083617b98e1a965fcc448d1a758ea3af90bf1d9aa7c477f8dd7c8e39  shift.question
-62dc5703f3f2b2644e0d76ba282dcb7ba9d4471e298c70224f80daef30845458  obstruction.question
+c474efe2294fbd33f417305a5b893e505f1b2524712e6faa2d660d74f2a6fec3  mid.question
+857fa5f5b87e943a635e04ed83a87de1a60cc7685b1440e936bf49e35375e134  mid.target
+82d45eda64e62548ca2b95ceaad2c23e9a4ff3485ec587a1d84f7034cc813f2e  weighted.question
+22a18e5d9619c33b90a35018677ab959468eda505a18e85913e1007c16a1a65a  readout.question
+5ce7cf5413c3e88908d5a5a7c0fa44bcd9388626bc7b1256f07ee460e5ff9630  shift.question
+3f2458ff29328b1e50c01a3c4e4535158732c63d4806c9ae072b1ca2f372e93c  obstruction.question
 SEALED
 )
 for t in $cases; do

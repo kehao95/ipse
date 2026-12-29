@@ -6,7 +6,7 @@
 
 int main(int argc, char** argv) {
     if (argc != 2) return 2;
-    using namespace horos;
+    using namespace ipse;
     std::filesystem::create_directories(argv[1]);
     for (auto make_cases : {spec_examples, transfer_examples}) {
         for (const auto& e : make_cases()) {

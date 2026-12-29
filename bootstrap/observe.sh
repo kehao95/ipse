@@ -33,8 +33,8 @@ if [ "${2:-}" = --prepare ]; then
     mv probe/alternative Series.lean
     exit 0
 fi
-if [ "${HOROS_REPLAY:-0}" = 1 ]; then
-    cp "$HOROS_OUT/010" "$HOROS_OUT/011" probe/
+if [ "${IPSE_REPLAY:-0}" = 1 ]; then
+    cp "$IPSE_OUT/010" "$IPSE_OUT/011" probe/
 else
     "${CXX:-c++}" -std=c++20 -Wall -Wextra -Werror -pedantic ${CXXFLAGS:--O2} \
         "$src/observe.cpp" -o probe/observe
@@ -43,12 +43,12 @@ else
         probe/observe "$pat" 5 4 "probe/$pat"
         cat "probe/$pat"
     done
-    if [ -n "${HOROS_OUT:-}" ]; then cp probe/010 probe/011 "$HOROS_OUT/"; fi
+    if [ -n "${IPSE_OUT:-}" ]; then cp probe/010 probe/011 "$IPSE_OUT/"; fi
 fi
 
 # Keep the claimed direction unchanged. A fake pair with identical histories
 # must fail even if the remaining general reasoning is valid.
-if [ "${HOROS_REPLAY:-0}" = 0 ]; then
+if [ "${IPSE_REPLAY:-0}" = 0 ]; then
     cp probe/010 probe/original
     awk 'NR == 1 { $3 = $2 } { print }' probe/original >probe/010
     if lean -DwarningAsError=true Series.lean >probe/tamper.log 2>&1; then

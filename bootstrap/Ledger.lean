@@ -4,7 +4,7 @@ import Portable
 export by (slice, edge), never by a printed theorem name or local J number.
 Only the adapter interprets payloads. The native reader checks the skeleton. -/
 open Lean Meta
-namespace HorosBridge
+namespace IpseBridge
 
 structure Origin where
   slice : Nat
@@ -44,13 +44,13 @@ def Slice.text (s : Slice) : String := Id.run do
 
 def Slice.record (s : Slice) (file : String) : IO Unit := do
   if file.isEmpty then return
-  let header := if ← System.FilePath.pathExists file then "" else "horos1 network\n"
+  let header := if ← System.FilePath.pathExists file then "" else "ipse1 network\n"
   IO.FS.withFile file .append fun out => out.putStr (header ++ s.text)
 
 -- Rebuild the native proof solely from the selected steps. The caller
 -- checks the entire regenerated slice, including its exports, after replay.
 def Slice.recover (s : Slice) (file snapshot : String) : IO String := do
-  let prev ← if ← System.FilePath.pathExists file then IO.FS.readFile file else pure "horos1 network\n"
+  let prev ← if ← System.FilePath.pathExists file then IO.FS.readFile file else pure "ipse1 network\n"
   let text ← IO.FS.readFile snapshot
   let pattern := prev ++ s.header ++ "tree "
   unless text.startsWith pattern do throw <| IO.userError s!"changed obligations at {s.name}"
@@ -61,7 +61,7 @@ def Slice.recover (s : Slice) (file snapshot : String) : IO String := do
     let some arc := s.edges[idx]? | throw <| IO.userError "no such edge"
     for _ in [:arc.inputs.size] do term := term ++ "A "
     term := term ++ s!"@R{idx} "
-  return "horos1 proof\nterm " ++ term.trimAscii.toString ++ "\nend\n"
+  return "ipse1 proof\nterm " ++ term.trimAscii.toString ++ "\nend\n"
 
 structure Lemma where
   origin : Origin
@@ -139,4 +139,4 @@ def resume (rule : Lemma) (pin : Option (Nat × Expr)) (g : MVarId) :
   g.assign (← instantiateMVars (mkAppN rule.proof xs))
   return next.toList
 
-end HorosBridge
+end IpseBridge

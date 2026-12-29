@@ -11,7 +11,7 @@
 #include <string_view>
 
 namespace {
-using namespace horos;
+using namespace ipse;
 using View = std::string_view;
 using Index = std::size_t;
 struct Abort { const char* reason; };
@@ -207,7 +207,7 @@ struct Network {
     }
 
     void run(Input& in) {
-        if (in.next() != "horos1 network") reject("expected horos1 network");
+        if (in.next() != "ipse1 network") reject("expected ipse1 network");
         while (in.more()) {
             auto row = in.next();
             auto kind = word(row);
@@ -231,7 +231,7 @@ struct Network {
 }
 
 int main(int argc, char** argv) try {
-    if (argc != 2) throw Abort{"usage: network FILE.horos"};
+    if (argc != 2) throw Abort{"usage: network FILE.ipse"};
     Input input(argv[1]);
     try {
         Network{}.run(input);

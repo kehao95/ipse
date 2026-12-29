@@ -9,7 +9,7 @@ import Mathlib.Tactic.Linarith
 forgotten. All machines here are deterministic. A rejected operation, a timeout
 or an exhausted budget must be represented explicitly when observable. -/
 
-namespace Horos.History
+namespace Ipse.History
 
 /-- A rule may use two proofs at one design. Independent witnesses need not fit. -/
 theorem separate_witnesses :
@@ -417,4 +417,4 @@ theorem slope_radius {s ε r : ℝ} (hs : 0 < s) (he : 0 ≤ ε) :
     exact (mul_le_mul_iff_right₀ hs).mp ((le_of_add_le_add_left hx).trans h)
 
 end Radius
-end Horos.History
+end Ipse.History

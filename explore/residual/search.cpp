@@ -338,5 +338,5 @@ int run(int argc,char** argv) {
 }
 }
 int main(int argc,char** argv) try { return run(argc,argv); }
-catch (const horos::record::Missing& e) { std::cerr<<"unresolved "<<e.what()<<'\n'; return 2; }
+catch (const ipse::record::Missing& e) { std::cerr<<"unresolved "<<e.what()<<'\n'; return 2; }
 catch (const std::exception& e) { std::cerr<<"error "<<e.what()<<'\n'; return 1; }

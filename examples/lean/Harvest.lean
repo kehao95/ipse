@@ -1,6 +1,6 @@
 import Donor
 import Ledger
-open Lean Meta HorosBridge
+open Lean Meta IpseBridge
 
 /- Read kernel terms, not tactic text. This example indexes proof applications
    under lambdas. It makes no claim about arbitrary Lean terms or tactic traces. -/
@@ -21,7 +21,7 @@ partial def fragments (e : Expr) (path : Array Nat := #[]) : MetaM (Array Fragme
     return out
 
 run_meta do
-  let .thmInfo src ← getConstInfo ``Horos.Discovery.Offers.mono | throwError "missing proof"
+  let .thmInfo src ← getConstInfo ``Ipse.Discovery.Offers.mono | throwError "missing proof"
   Portable.certify src.type src.value
   let cuts ← fragments src.value
   let mut s : Slice := { name := src.name.toString, nodes := #[], edges := #[] }
@@ -33,4 +33,4 @@ run_meta do
     let arc : Arc := {head := i, inputs := children, rule := s!"application@{c.path}"}
     s := {s with nodes := s.nodes.push node.compress, edges := s.edges.push arc,
                  tree := s.tree.push i, exports := s.exports.push (i, ← publish c.ty c.proof)}
-  s.record "donor.horos"
+  s.record "donor.ipse"

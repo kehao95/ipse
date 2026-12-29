@@ -4,7 +4,7 @@
 #include <fstream>
 #include <sstream>
 
-namespace horos::record {
+namespace ipse::record {
 namespace {
 using Error = std::runtime_error;
 using Decls = std::vector<Decl>;
@@ -113,6 +113,11 @@ class Reader {
         return make(s=="P" ? Tag::pi : Tag::lam, slot(scope), a, term(scope+1, depth+1));
     }
 public:
+    explicit Reader(const std::string& bytes) {
+        if (bytes.size() > max_bytes) throw Missing("record byte limit");
+        data = bytes;
+        expect("ipse1");
+    }
     Reader(const std::string& path, const std::string& format) {
         std::ifstream in(path, std::ios::binary);
         if (!in) throw Missing("cannot open " + path);
@@ -123,7 +128,7 @@ public:
             if (data.size() > max_bytes) throw Missing("record byte limit");
         } while (in);
         if (in.bad()) throw Missing("cannot read " + path);
-        expect("horos1"); expect(format);
+        expect("ipse1"); expect(format);
     }
     void expect(const std::string& token) {
         if (next() != token) throw Error("expected " + token);
@@ -163,13 +168,20 @@ public:
 } // namespace
 
 std::string encode(const Problem& q) {
-    Writer w{"horos1 question\n", {}}; w.question(q); return w.finish();
+    Writer w{"ipse1 question\n", {}}; w.question(q); return w.finish();
 }
 std::string encode(const Problem& q, const Proof& p) {
-    Writer w{"horos1 proof\n", {}}; w.proof(q,p); return w.finish();
+    Writer w{"ipse1 proof\n", {}}; w.proof(q,p); return w.finish();
 }
 std::string encode(const Bundle& b) {
-    Writer w{"horos1 bundle\n", {}}; w.question(b.problem); w.proof(b.problem,b.proof); return w.finish();
+    Writer w{"ipse1 bundle\n", {}}; w.question(b.problem); w.proof(b.problem,b.proof); return w.finish();
+}
+Problem parse_question(const std::string& text) {
+    Reader r(text); r.expect("question"); auto q = r.question(); r.finish(); return q;
+}
+Bundle parse_bundle(const std::string& text) {
+    Reader r(text); r.expect("bundle"); auto q = r.question(); auto p = r.proof(q);
+    r.finish(); return {std::move(q), std::move(p)};
 }
 Problem question(const std::string& file) {
     Reader r(file, "question"); auto q = r.question(); r.finish(); return q;
@@ -224,7 +236,7 @@ Result publish(const std::string& file, const Bundle& b, const Result& verdict,
     auto sub = base;
     sub.insert(sub.end(), defs.begin(), end+1);
     auto trace = closure(sub, limits);
-    Writer w{"horos1 module\n", {}};
+    Writer w{"ipse1 module\n", {}};
     for (auto i : trace.used) if (i < base.size()) w.decl(sub[i]);
     w.out += "requires-end\n";
     for (auto i : trace.used) if (i >= base.size()) w.decl(sub[i]);

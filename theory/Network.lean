@@ -5,7 +5,7 @@ import Mathlib.Data.Fintype.Card
 A rule consumes two ordered inputs. Facts may have no external dependency.
 Costs count occurrences in a tree. No assertion about the LF checker or search time. -/
 
-namespace Horos
+namespace Ipse
 
 structure Rules (J U : Type) where
   leaf : J → Finset U → ℕ → Prop
@@ -122,4 +122,4 @@ theorem critical [Fintype U] [DecidableEq U] (x : U) :
   simp only [Pivotal, routes_exact]
 
 end Rules
-end Horos
+end Ipse

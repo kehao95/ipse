@@ -4,7 +4,7 @@ import Ledger
 are opaque judgments and ordered applications. A returned term must also
 reconstruct an expression accepted at the unmodified Lean declaration. -/
 open Lean Meta Elab Tactic
-namespace HorosBridge
+namespace IpseBridge
 
 private structure Edge extends Arc where
   term : MVarId
@@ -103,6 +103,23 @@ private def projectAt (f h : Expr) (g : MVarId) : MetaM (List MVarId) := do
   let (_,rest) ← g.note (← mkFreshUserName `projection) (mkApp fn premise) body
   return [premise.mvarId!, ← rest.clear f.fvarId!]
 
+private def matchHistory (graph : Graph) (i : Nat) (target : Expr)
+    (history : Array Lemma) (hypotheses : Array Expr) (live := false) : MetaM Graph := do
+  let mut graph := graph
+  let raw ← instantiateMVars (← graph.tasks[i]!.getType)
+  for item in history do
+    let head := item.ty.getForallBody.getAppFn.constName?
+    if head.isNone || (head != raw.getAppFn.constName? && head != target.getAppFn.constName?) then
+      continue
+    let src := some item.origin
+    let label := if live then s!"live[{item.origin.edge}]" else s!"reuse[{item.origin.key}]"
+    graph ← add graph i label (resume item none) src
+    for slot in ← anchors item do
+      for h in hypotheses do
+        let pos := (← h.fvarId!.getDecl).index
+        graph ← add graph i s!"{label}#{slot}=local#{pos}" (resume item (some (slot,h))) src
+  return graph
+
 private def expand (s : Graph) (i : Nat) (lemmas : Array Name) (history : Array Lemma) : MetaM Graph :=
     s.tasks[i]!.withContext do
   let ctx ← getLCtx
@@ -117,18 +134,7 @@ private def expand (s : Graph) (i : Nat) (lemmas : Array Name) (history : Array 
       if ← isDefEqGuarded t target then return ← applications graph i s!"local#{l.index}" l.toExpr
       hypotheses := hypotheses.push l.toExpr
     else if !t.isSort then data := data.push l.toExpr
-  let raw ← instantiateMVars (← s.tasks[i]!.getType)
-  for item in history do
-    let head := item.ty.getForallBody.getAppFn.constName?
-    if head.isNone || (head != raw.getAppFn.constName? && head != target.getAppFn.constName?) then
-      continue
-    let src := some item.origin
-    let label := "reuse[" ++ item.origin.key ++ "]"
-    graph ← add graph i label (resume item none) src
-    for slot in ← anchors item do
-      for h in hypotheses do
-        let pos := (← h.fvarId!.getDecl).index
-        graph ← add graph i s!"{label}#{slot}=local#{pos}" (resume item (some (slot,h))) src
+  graph ← matchHistory graph i target history hypotheses
   let mut choices := #[]
   for n in lemmas do
     if let .recInfo _ := (← getConstInfo n) then
@@ -193,7 +199,7 @@ private def expand (s : Graph) (i : Nat) (lemmas : Array Name) (history : Array 
   return graph
 
 private def question (s : Graph) : String := Id.run do
-  let mut text := "horos1 question\n"
+  let mut text := "ipse1 question\n"
   for i in [:s.tasks.size] do
     text := text ++ s!"symbol J{i} T\n"
   for i in [:s.edges.size] do
@@ -234,29 +240,394 @@ private def runTool (bin : String) (args : Array String) : IO Unit := do
   let r ← IO.Process.output {cmd := bin, args}
   unless r.exitCode == 0 do throw <| IO.userError s!"{bin} failed: {r.stderr} {r.stdout}"
 
+-- Find finite trees in the currently generated graph. The first tree for
+-- each task is enough to detect readiness. The native checker still verifies
+-- the final selected tree against the full slice.
+private def available (s : Graph) (known : Array (Option Nat) := #[]) :
+    Array (Option Nat) := Id.run do
+  let mut trees := known ++ Array.replicate (s.tasks.size - known.size) none
+  let mut changed := true
+  while changed do
+    changed := false
+    for e in s.edges, j in [:s.edges.size] do
+      if trees[e.head]!.isSome || !e.inputs.all (fun i => trees[i]!.isSome) then continue
+      trees := trees.set! e.head (some j)
+      changed := true
+  return trees
+
+-- Store one rule per task during closure and unfold only the candidate
+-- being published. A shared proof DAG may represent a much larger tree.
+private partial def proofTokens (s : Graph) (trees : Array (Option Nat))
+    (i : Nat) (tokens : Array String := #[]) : Option (Array String) := do
+  if tokens.size >= 4096 then none else do
+    let j ← trees[i]!
+    let e := s.edges[j]!
+    let tokens := (tokens ++ Array.replicate e.inputs.size "A").push s!"@R{j}"
+    e.inputs.foldlM (fun acc child => proofTokens s trees child acc) tokens
+
+private structure Live where
+  bin : String
+  db : String
+  source : String
+  trace : String
+  polls : Nat
+
+private def Live.read (live : Live) (after : Nat) : IO (Array (Nat × String × String)) := do
+  let r ← IO.Process.output {
+    cmd := live.bin, args := #["lean-read", live.db, toString after, live.source]}
+  unless r.exitCode == 0 do throw <| IO.userError s!"lean-read failed: {r.stderr}"
+  let mut rows := #[]
+  let mut cursor := after
+  for line in r.stdout.splitOn "\n" do
+    if line.isEmpty then continue
+    let [id, source, payload] := line.splitOn "\t"
+      | throw <| IO.userError "invalid live Lean row"
+    let some id := id.toNat? | throw <| IO.userError "invalid live Lean row id"
+    unless id > cursor && source != live.source do
+      throw <| IO.userError "invalid live Lean row order or source"
+    rows := rows.push (id, source, payload)
+    cursor := id
+  return rows
+
+private def Live.log (live : Live) (line : String) : IO Unit :=
+  IO.FS.withFile live.trace .append fun out => out.putStrLn line
+
+private def Live.write (live : Live) (command suffix : String) (data : Json) : IO Unit := do
+  let input := live.trace ++ suffix
+  IO.FS.writeFile input (data.compress ++ "\n")
+  runTool live.bin #[command, live.db, live.source, input]
+
+private def Live.load (live : Live) : IO (Option Json) := do
+  let r ← IO.Process.output {cmd := live.bin, args := #["lean-load", live.db, live.source]}
+  unless r.exitCode == 0 do throw <| IO.userError s!"lean-load failed: {r.stderr}"
+  if r.stdout.isEmpty then return none
+  return some (← IO.ofExcept (Json.parse r.stdout))
+
+-- This is an environment-change check, in addition to the independent
+-- kernel check. The row's direct declaration references must still have
+-- the same types and bodies in the receiving environment.
+private def fingerprints (refs : Array Name) : MetaM Json := do
+  let mut result := #[]
+  for n in refs do
+    let info ← getConstInfo n
+    let body := info.value? (allowOpaque := true)
+    let reduction := match info with
+      | .recInfo v => toJson (v.rules.map (fun r => r.rhs.hash.toNat))
+      | .inductInfo v => toJson (v.ctors.map toString)
+      | _ => Json.null
+    result := result.push (Json.arr #[toJson n.toString, toJson info.type.hash.toNat,
+      toJson (body.map (·.hash.toNat)), reduction])
+  return .arr result
+
+private def offerFingerprint (ty proof : Expr) : MetaM Json :=
+  fingerprints ((ty.getUsedConstants ++ proof.getUsedConstants).foldl
+    (fun refs n => if refs.contains n then refs else refs.push n) #[])
+
+-- Check the portable declaration and its environment before attempting
+-- to assign a receiving goal.
+private def readOffer (id : Nat) (payload : String) : MetaM (Lemma × Nat) := do
+  let json ← IO.ofExcept (Json.parse payload)
+  let .arr #[.str "lean4", sig, body, _, dependencies, .arr #[producerGoal, .arr tree]] := json
+    | throwError "invalid live Lean offer"
+  let ty ← IO.ofExcept (Portable.decode sig)
+  let f ← IO.ofExcept (Portable.decode body)
+  Portable.certify ty f
+  unless (← offerFingerprint ty f) == dependencies do
+    throwError "changed live Lean declarations"
+  let goal ← IO.ofExcept producerGoal.getNat?
+  unless goal != 0 && !tree.isEmpty do throwError "invalid live Lean proof origin"
+  return (⟨⟨0, id⟩, ty, f⟩, goal)
+
+private def render (s : Graph) (decl : Expr) (name : String) : MetaM String := do
+  let mut report := s!"{name} {reprStr decl}\n"
+  for n in s.tasks, i in [:s.tasks.size] do
+    report := report ++ s!"J{i} {← ppGoal n}\n"
+  for e in s.edges, i in [:s.edges.size] do
+    report := report ++ s!"R{i} {e.rule} {e.inputs} -> J{e.head}\n"
+  return report
+
+private def tryPublish (live : Live) (s : Graph) (decl : Expr) (trees : Array (Option Nat))
+    (published : Array Nat) : MetaM (Option Nat) := do
+  for i in [1:s.tasks.size] do
+    if published.contains i then continue
+    -- Harvest proper compositions. Each rule and every child in this tree
+    -- arose from expanding this still-running proof search.
+    let some tokens := proofTokens s trees i | continue
+    let branches := tokens.filter fun tag =>
+      if let some j := (tag.drop 2).toString.toNat? then !s.edges[j]!.inputs.isEmpty
+      else false
+    if branches.size < 2 then continue
+    let st ← saveState
+    let candidate ← try
+      let (sub, pos) ← replay s tokens 0 i 0
+      unless pos == tokens.size do failure
+      let (ty, f) ← extract s.tasks[i]! sub
+      if ← isDefEqGuarded ty decl then failure
+      let .arr #[tag, sig, body, description] ← publish ty f | failure
+      let data := Json.arr #[tag, sig, body, description, ← offerFingerprint ty f,
+        .arr #[toJson i, toJson tokens]]
+      -- Check the actual bytes offered across the process boundary as well.
+      let _ ← readOffer 0 data.compress
+      pure (some data)
+    catch ex =>
+      if let .internal .. := ex then throw ex
+      pure none
+    st.restore
+    let some data := candidate | continue
+    live.write "lean-put" ".payload" data
+    live.log s!"published J{i} {String.intercalate " " tokens.toList}; root open"
+    return some i
+  return none
+
+private def matchOffer (s : Graph) (i : Nat) (item : Lemma) : MetaM Graph :=
+    s.tasks[i]!.withContext do
+  let target ← whnf (← instantiateMVars (← s.tasks[i]!.getType))
+  let mut hypotheses := #[]
+  for l in ← getLCtx do
+    if !l.isImplementationDetail && (← isProp (← instantiateMVars l.type)) then
+      hypotheses := hypotheses.push l.toExpr
+  matchHistory s i target #[item] hypotheses true
+
+private def expandAll (s : Graph) (lemmas : Array Name) : MetaM Graph := do
+  let mut s := s
+  let mut i := 0
+  while i < s.tasks.size do
+    if s.tasks.size > 384 then throwError "Ipse slice budget"
+    s ← expand s i lemmas #[]
+    i := i + 1
+  return s
+
+private structure Receiver where
+  graph : Graph
+  known : Array (Option Nat)
+  cursor : Nat := 0
+  digest : UInt64 := 0
+  history : Array (String × Lemma × Nat) := #[]
+
+private def Receiver.accept (state : Receiver) (live : Live) (lemmas : Array Name)
+    (row : Nat × String × String) : MetaM Receiver := do
+  let (id, source, payload) := row
+  let mut state := {state with cursor := id, digest := mixHash state.digest (hash row)}
+  let (item, goal) ← try
+    readOffer id payload
+  catch ex =>
+    if let .internal .. := ex then throw ex
+    let reason := (← ex.toMessageData.toString).replace "\n" " "
+    live.log s!"rejected {id} {source} {reason}"
+    return {state with digest := mixHash state.digest (hash reason)}
+  let mut s := state.graph
+  state := {state with
+    history := state.history.push (source, item, goal)
+    digest := mixHash state.digest 1}
+  let tasks := s.tasks.size
+  let edges := s.edges.size
+  -- Visit existing waits and new needs from this offer. Keep the
+  -- existing local edges and all previously certified offers.
+  let mut i := 0
+  while i < s.tasks.size do
+    if s.tasks.size > 384 then throwError "Ipse slice budget"
+    if i < tasks then
+      s ← matchOffer s i item
+    else
+      for (_, rule, _) in state.history do
+        s ← matchOffer s i rule
+      s ← expand s i lemmas #[]
+    i := i + 1
+  for e in s.edges.extract edges s.edges.size, j in [edges:s.edges.size] do
+    if let some via := e.via then
+      let some (supplier, _, goal) := state.history.find? (fun (_, rule, _) => rule.origin == via)
+        | throwError "missing live source"
+      live.log s!"matched {via.edge} {supplier} R{j} J{e.head} {e.inputs} from J{goal}"
+  if s.edges.size == edges then live.log s!"unmatched {id} {source}"
+  return {state with graph := s, known := available s state.known}
+
+private def liveConfig (decl : Expr) (lemmas : Array Name) : MetaM Json := do
+  return .arr #[Portable.encode decl, toJson (lemmas.map toString),
+    ← fingerprints (lemmas ++ decl.getUsedConstants)]
+
+private def saveReceiver (state : Receiver) (live : Live) (config : Json) (initial : String)
+    (decl : Expr) : MetaM Unit := do
+  let report ← render state.graph decl live.source
+  live.write "lean-save" ".checkpoint" (.arr #[.str "consumer1", config, .str initial,
+    toJson state.cursor, toJson state.digest.toNat, .str report])
+
+private def restoreReceiver (state : Receiver) (live : Live) (config : Json) (initial : String)
+    (decl : Expr) (lemmas : Array Name) : MetaM Receiver := do
+  let some data ← live.load | throwError "missing live Lean consumer checkpoint"
+  let .arr #[.str "consumer1", prevConfig, .str prevInitial, cursor, digest, .str report] := data
+    | throwError "invalid live Lean consumer checkpoint"
+  unless config == prevConfig && initial == prevInitial do
+    throwError "changed live Lean consumer environment or initial waits"
+  let cursor ← IO.ofExcept cursor.getNat?
+  let digest ← IO.ofExcept digest.getNat?
+  let mut state := state
+  if cursor != 0 then
+    for row in ← live.read 0 do
+      if row.1 > cursor then break
+      if state.known[0]!.isSome then throwError "changed live Lean consumer checkpoint prefix"
+      state ← state.accept live lemmas row
+  unless state.cursor == cursor && state.digest.toNat == digest &&
+      (← render state.graph decl live.source) == report do
+    throwError "changed live Lean consumer checkpoint prefix"
+  live.log s!"resumed cursor={state.cursor} nodes={state.graph.tasks.size}"
+  return state
+
+private def receive (live : Live) (state : Receiver) (lemmas : Array Name)
+    (decl : Expr) (initial : String) (replayOnly : Bool) : MetaM Receiver := do
+  let config ← liveConfig decl lemmas
+  let mut state := state
+  if !replayOnly then
+    if (← IO.getEnv "IPSE_LIVE_RESUME") == some "1" then
+      state ← restoreReceiver state live config initial decl lemmas
+    else
+      saveReceiver state live config initial decl
+  if state.known[0]!.isSome then return state
+  let limit := ((← IO.getEnv "IPSE_LIVE_ROWS").getD "384").toNat?.getD 0
+  let mut rows := 0
+  for _ in [:live.polls] do
+    for row in ← live.read state.cursor do
+      if rows >= limit then return state
+      state ← state.accept live lemmas row
+      rows := rows + 1
+      if !replayOnly then saveReceiver state live config initial decl
+      if state.known[0]!.isSome then return state
+    IO.sleep 50
+  return state
+
+private def saveProducer (live : Live) (steps : Nat) (config : Json)
+    (published : Array Nat) (pending : List Nat) (report : String) : IO Unit :=
+  live.write "lean-save" ".checkpoint" (.arr #[
+    .str "producer2", toJson steps, config, toJson published, toJson pending, .str report])
+
+-- Deterministically rebuild the process-local goals at resume, validating
+-- the recorded rule inputs and pending agenda before continuing expansion.
+private def advance (s : Graph) (i : Nat) (pending : List Nat) (lemmas : Array Name) :
+    MetaM (Graph × List Nat) := do
+  if s.tasks.size > 384 then throwError "Ipse slice budget"
+  let next ← expand s i lemmas #[]
+  return (next, List.range' s.tasks.size (next.tasks.size - s.tasks.size) ++ pending)
+
+private def producer (live : Live) (mode : String) (g : MVarId) (decl : Expr)
+    (lemmas : Array Name) (root : String) : MetaM (Graph × Array (Option Nat)) := do
+  let mut s : Graph := ⟨#[g], #[]⟩
+  let mut steps := 0
+  let mut pending := [0]
+  let mut published : Array Nat := #[]
+  let mut known := #[]
+  let limit := ((← IO.getEnv "IPSE_LIVE_STEPS").getD "384").toNat?.getD 0
+  let config ← liveConfig decl lemmas
+  let mut restart := none
+  if (← IO.getEnv "IPSE_LIVE_RESUME") == some "1" then
+    let some data ← live.load | throwError "missing live Lean checkpoint"
+    let .arr #[.str "producer2", step, prevConfig, seen, agenda, .str map] := data
+      | throwError "invalid live Lean checkpoint"
+    unless config == prevConfig do throwError "changed live Lean producer environment"
+    let count ← IO.ofExcept step.getNat?
+    if count > limit then throwError "live Lean checkpoint exceeds step budget"
+    let seen ← IO.ofExcept (fromJson? seen : Except String (Array Nat))
+    restart := some (count, seen, agenda, map)
+  if let some (count, seen, agenda, map) := restart then
+    for _ in [:count] do
+      let i :: rest := pending | throwError "changed live Lean producer prefix"
+      (s, pending) ← advance s i rest lemmas
+      known := available s known
+    unless toJson pending == agenda && (← render s decl live.source) == map do
+      throwError "changed live Lean producer prefix"
+    steps := count
+    unless seen.all (fun i => i > 0 && i < known.size && known[i]!.isSome) do
+      throwError "invalid live Lean published goals"
+    published := seen
+    live.log s!"resumed expanded={steps} pending={pending}"
+  else
+    saveProducer live steps config published pending (← render s decl live.source)
+  let stopAfterOffer := (← IO.getEnv "IPSE_LIVE_STOP_AFTER_OFFER") == some "1"
+  known := available s known
+  while !known[0]!.isSome do
+    if mode == "produce" && !(stopAfterOffer && !published.isEmpty) then
+      while true do
+        let some goal ← tryPublish live s decl known published | break
+        published := published.push goal
+        let map ← render s decl live.source
+        saveProducer live steps config published pending map
+        if published.size != 1 then continue
+        IO.FS.writeFile (root ++ ".prefix") map
+        live.log s!"publication expanded={steps} pending={pending}"
+        -- Pause at the first publication when directed by an orchestrator.
+        if let some resumeFile ← IO.getEnv "IPSE_LIVE_CONTINUE" then
+          let mut ready := false
+          for _ in [:live.polls] do
+            if ← System.FilePath.pathExists resumeFile then
+              ready := true
+              break
+            IO.sleep 50
+          unless ready do throwError "Ipse live producer timed out at publication"
+        if stopAfterOffer then break
+    if steps >= limit || (stopAfterOffer && !published.isEmpty) then break
+    let i :: rest := pending | break
+    (s, pending) ← advance s i rest lemmas
+    steps := steps + 1
+    known := available s known
+  live.log s!"producer expanded={steps} nodes={s.tasks.size} pending={pending}"
+  unless known[0]!.isSome do
+    let map ← render s decl live.source
+    IO.FS.writeFile (root ++ ".open") map
+    saveProducer live steps config published pending map
+    throwError "Ipse live producer root unresolved"
+  return (s, known)
+
+private def liveGraph (live : Live) (mode : String) (g : MVarId) (decl : Expr)
+    (lemmas : Array Name) (root : String) : MetaM (Graph × Array (Option Nat)) := do
+  if mode == "produce" || mode == "control-producer" then
+    return ← producer live mode g decl lemmas root
+  let mut s : Graph := ⟨#[g], #[]⟩
+  unless ["consume", "replay"].contains mode do
+    throwError "unknown live Lean mode"
+  s ← expandAll s lemmas
+  let initial ← render s decl live.source
+  if mode == "replay" then
+    unless (← IO.FS.readFile (root ++ ".waiting")) == initial do
+      throwError "changed initial live waits"
+  else
+    IO.FS.writeFile (root ++ ".waiting") initial
+  let result ← receive live ⟨s, available s, 0, 0, #[]⟩ lemmas decl initial (mode == "replay")
+  return (result.graph, result.known)
+
 private def solve (g : MVarId) (name : String) (lemmas : Array Name) : MetaM Unit := g.withContext do
-  let root := (← env "HOROS_OUT") ++ "/" ++ name
-  let bin ← env "HOROS_BIN"
-  let replayOnly := (← IO.getEnv "HOROS_REPLAY") == some "1"
+  let root := (← env "IPSE_OUT") ++ "/" ++ name
+  let bin ← env "IPSE_BIN"
+  let mode := (← IO.getEnv "IPSE_LIVE_MODE").getD ""
+  let replayOnly := (← IO.getEnv "IPSE_REPLAY") == some "1" || mode == "replay"
   -- The opaque Horn graph is not the original theorem. Bind every local
   -- (including unused premises) in order and also compare the final derivation.
   let locals := (← getLCtx).getFVarIds.map mkFVar
   let decl ← mkForallFVars locals (← instantiateMVars (← g.getType))
     (usedLetOnly := false) (generalizeNondepLet := false)
-  let file := (← IO.getEnv "HOROS_NET").getD ""
-  let policy := (← IO.getEnv "HOROS_POLICY").getD "all"
+  let file := (← IO.getEnv "IPSE_NET").getD ""
+  unless file.isEmpty || mode.isEmpty do throwError "live Lean and network modes cannot be combined"
+  let policy := (← IO.getEnv "IPSE_POLICY").getD "all"
   if !file.isEmpty && (← System.FilePath.pathExists file) then
     runTool (bin ++ "/network") #[file]
   let history ← readHistory file name policy
   let mut nodes := #[]
   let mut slots : Std.HashMap FVarId Nat := {}
   let mut s : Graph := ⟨#[g], #[]⟩
+  let mut selected : Array (Option Nat) := #[]
+  let live ← if mode.isEmpty then pure none else do
+    let live : Live := {
+      bin := ← env "IPSE_LIVE", db := ← env "IPSE_LIVE_DB", source := name,
+      trace := root ++ (if mode == "replay" then ".live.replay" else ".live"),
+      polls := ((← IO.getEnv "IPSE_LIVE_POLLS").getD "200").toNat?.getD 0}
+    IO.FS.writeFile live.trace ""
+    let (graph, known) ← liveGraph live mode g decl lemmas root
+    s := graph
+    selected := known
+    pure (some live)
   let mut i := 0
   let mut report := s!"{name} {reprStr decl}\n"
   while i < s.tasks.size do
     if s.tasks.size > 384 then
       unless replayOnly do IO.FS.writeFile (root ++ ".overflow") report
-      throwError "Horos slice budget"
+      throwError "Ipse slice budget"
     let n := s.tasks[i]!
     let t ← ppGoal n
     report := report ++ s!"J{i} {t}\n"
@@ -274,7 +645,7 @@ private def solve (g : MVarId) (name : String) (lemmas : Array Name) : MetaM Uni
       let _ ← IO.ofExcept (Portable.decode data)
       let node := Json.arr #[.str "lean4", data, .str t.pretty, .arr scope]
       nodes := nodes.push node.compress
-    s ← expand s i lemmas history
+    if live.isNone then s ← expand s i lemmas history
     i := i+1
   for j in [:s.edges.size] do
     let e := s.edges[j]!
@@ -285,7 +656,7 @@ private def solve (g : MVarId) (name : String) (lemmas : Array Name) : MetaM Uni
   let q := root ++ ".question"
   let p := root ++ ".proof"
   let b := root ++ ".bundle"
-  let snapshot := (← IO.getEnv "HOROS_SNAPSHOT").getD ""
+  let snapshot := (← IO.getEnv "IPSE_SNAPSHOT").getD ""
   let fromNet := replayOnly && !snapshot.isEmpty
   if replayOnly && !fromNet then
     unless (← IO.FS.readFile q) == question s && (← IO.FS.readFile (root ++ ".map")) == report do
@@ -295,14 +666,18 @@ private def solve (g : MVarId) (name : String) (lemmas : Array Name) : MetaM Uni
     IO.FS.writeFile (root ++ ".map") report
     if fromNet then
       IO.FS.writeFile p (← slice.recover file snapshot)
+    else if live.isSome then
+      unless selected[0]!.isSome do throwError "Ipse live search unresolved"
+      let some chosen := proofTokens s selected 0 | throwError "Ipse live proof exceeds tree budget"
+      IO.FS.writeFile p ("ipse1 proof\nterm " ++ String.intercalate " " chosen.toList ++ "\nend\n")
     else
       let r ← IO.Process.output {cmd := bin ++ "/prove", args := #[q,p]}
       if r.exitCode != 0 then
         if r.exitCode == 2 then slice.record file
-        throwError "Horos search failed: {r.stderr} {r.stdout}"
-    runTool (bin ++ "/horos") #["check",q,p,"--save",b]
-  runTool (bin ++ "/horos") #["replay",q,b]
-  let head := "horos1 bundle" ++ ((question s).drop "horos1 question".length
+        throwError "Ipse search failed: {r.stderr} {r.stdout}"
+    runTool (bin ++ "/ipse") #["check",q,p,"--save",b]
+  runTool (bin ++ "/ipse") #["replay",q,b]
+  let head := "ipse1 bundle" ++ ((question s).drop "ipse1 question".length
     |>.dropEnd "end\n".length |>.toString)
   let bundle ← IO.FS.readFile b
   unless bundle.startsWith head do throwError "invalid bundle header"
@@ -343,14 +718,21 @@ private def solve (g : MVarId) (name : String) (lemmas : Array Name) : MetaM Uni
       unless (← IO.FS.readFile snapshot).startsWith (← IO.FS.readFile file) do
         throwError "changed proof or exports"
     logInfo m!"network {name} offered={history.size} exported={pubs.size} used={uses}"
+  if let some session := live then
+    Portable.certify decl proof
+    for tag in tokens do
+      if tag.startsWith "@R" then
+        if let some idx := (tag.drop 2).toString.toNat? then
+          let e := s.edges[idx]!
+          if let some via := e.via then session.log s!"used {via.edge} R{idx} J{e.head}"
   g.assign val
-  logInfo m!"horos {name} nodes={s.tasks.size} edges={s.edges.size} term_tokens={pos-1}"
+  logInfo m!"ipse {name} nodes={s.tasks.size} edges={s.edges.size} term_tokens={pos-1}"
 
-elab "horos_prove" rules:(ident)* : tactic => do
+elab "ipse_prove" rules:(ident)* : tactic => do
   let some decl ← Term.getDeclName? | throwError "expected a named declaration"
   let lemmas ← rules.mapM fun r => resolveGlobalConstNoOverload r
   liftMetaTactic fun g => do
     solve g decl.toString lemmas
     return []
 
-end HorosBridge
+end IpseBridge

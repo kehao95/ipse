@@ -5,7 +5,7 @@
 #include <set>
 
 namespace residual {
-using namespace horos;
+using namespace ipse;
 using std::string;
 using std::vector;
 using Bindings = vector<Binding>;

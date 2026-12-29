@@ -1,6 +1,6 @@
 import Lean
 open Lean Meta
-namespace HorosBridge.Portable
+namespace IpseBridge.Portable
 
 -- Preserve numeric *and* string components of names; Name.toString is not injective.
 private def key : Name → Json
@@ -82,4 +82,4 @@ def certify (type value : Expr) : MetaM Unit := do
       unless [``propext, ``Classical.choice, ``Quot.sound].contains ax do
         throwError "unapproved axiom {ax}"
 
-end HorosBridge.Portable
+end IpseBridge.Portable

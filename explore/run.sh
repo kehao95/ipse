@@ -4,7 +4,7 @@ set -eu
 export LC_ALL=C
 cd "$(dirname "$0")/.."
 src=$(pwd)
-d=$(mktemp -d /tmp/horos-h4-run.XXXXXXXX)
+d=$(mktemp -d /tmp/ipse-h4-run.XXXXXXXX)
 echo "work=$d"
 sh build.sh "$d/bin"
 for tool in explore control; do
@@ -12,7 +12,7 @@ for tool in explore control; do
         -I. -Icore "explore/$tool.cpp" "$d/bin/record.o" "$d/bin/kernel.o" -o "$d/bin/$tool"
 done
 cd "$d"
-v=$d/bin/horos
+v=$d/bin/ipse
 x=$d/bin/explore
 bin/examples in > examples
 (cd in && shasum -a 256 -c "$src/tests/questions.sha256" >/dev/null)
@@ -32,13 +32,13 @@ sh "$src/explore/controls.sh" "$x" "$d/source.bundle" "$d/$lib" "$d/controls"
 
 # The H3 hand-written lemma is needed only to prepare the existing second
 # proof. The matcher receives neither that module nor the old proof site.
-"$v" export "$a.question" source.bundle HorosGap manual.module > export.log
+"$v" export "$a.question" source.bundle IpseGap manual.module > export.log
 "$v" check "$b.question" "$b.proof" --use manual.module --save second.bundle > target.log
 "$x" flatten second.bundle second.flat
 "$v" replay "$b.question" second.flat > raw-second.log
 for flat in first.flat second.flat; do
     awk '$1=="goal" {g=1} g && $1=="def" {exit 1}' "$flat"
-    if grep -q HorosGap "$flat"; then exit 1; fi
+    if grep -q IpseGap "$flat"; then exit 1; fi
 done
 mkdir -p receiver/library
 cp second.flat receiver/
@@ -64,7 +64,7 @@ test "$(wc -l < receiver/results/matches.tsv)" -eq 5
 cat receiver/results/matches.tsv
 # Only the evaluator looks at the old hand-written definition or its name.
 first=$(head -1 receiver/results/matches.tsv | cut -f1)
-sed "s/^def $first /def HorosGap /" "$lib/$first.module" > matched
+sed "s/^def $first /def IpseGap /" "$lib/$first.module" > matched
 cmp manual.module matched
 echo "recovered=$first"
 head -1 raw-second.log
@@ -88,7 +88,7 @@ replay_all graph/match graph/other graph/other.bundle
 # The given 'a' occurs only in the type of h. It must not make k(h)
 # qualify as a two-rule fragment.
 cat > annotations.bundle <<'END'
-horos1 bundle
+ipse1 bundle
 symbol D T
 symbol C T
 symbol P P @D T

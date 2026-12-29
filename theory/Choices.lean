@@ -4,7 +4,7 @@ import Std
 the Boolean observations are the inputs. All comparisons below are
 checked by reduction in Lean's kernel, without an external optimizer. -/
 
-namespace Horos.Choices
+namespace Ipse.Choices
 
 /-! Each branch either uses the intermediate step or its direct proof. -/
 
@@ -227,4 +227,4 @@ theorem paired_correct : paired.depth = 3 ∧ ∀ x, paired.eval x = target x :=
   rintro ⟨a,b,c,d⟩
   cases a <;> cases b <;> cases c <;> cases d <;> rfl
 
-end Horos.Choices
+end Ipse.Choices

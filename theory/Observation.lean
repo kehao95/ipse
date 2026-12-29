@@ -2,8 +2,8 @@ import Projection
 
 /-! On finite histories, constants and closure under pointwise arithmetic
 force the entire observation family to come from a partition. -/
-namespace Horos.Observation
-open Horos.Projection
+namespace Ipse.Observation
+open Ipse.Projection
 variable {H : Type} {A : Set (H → ℝ)}
 
 structure Closed (A : Set (H → ℝ)) : Prop where
@@ -87,4 +87,4 @@ theorem affine_plane_not_fixed :
   have bad := (closed_iff_fixed.mpr fixed).mul hx hx
   norm_num [x, L] at bad
 
-end Horos.Observation
+end Ipse.Observation

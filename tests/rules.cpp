@@ -6,7 +6,7 @@
 
 namespace {
 
-using namespace horos;
+using namespace ipse;
 
 [[noreturn]] void fail(std::string_view label, const Result& result) {
     std::cerr << label << ": status " << static_cast<int>(result.status)
@@ -201,5 +201,5 @@ int main() {
     declarations_and_limits();
     bounded_conversion();
     actual_dependencies();
-    std::cout << "Horos core rule tests passed\n";
+    std::cout << "Ipse core rule tests passed\n";
 }

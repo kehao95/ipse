@@ -2,13 +2,15 @@
 #include "kernel.hpp"
 #include <stdexcept>
 
-namespace horos::record {
+namespace ipse::record {
 // Data transport only. No record carries a trusted success bit.
 struct Missing : std::runtime_error { using runtime_error::runtime_error; };
 struct Bundle { Problem problem; Proof proof; };
 std::string encode(const Problem&);
 std::string encode(const Problem&, const Proof&);
 std::string encode(const Bundle&);
+Problem parse_question(const std::string& text);
+Bundle parse_bundle(const std::string& text);
 Problem question(const std::string& file);
 Proof candidate(const std::string& file, const Problem&);
 Bundle restore(const std::string& file);

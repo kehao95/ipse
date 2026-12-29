@@ -1,7 +1,7 @@
 #pragma once
 #include "kernel.hpp"
 
-namespace horos {
+namespace ipse {
 struct Example {
     std::string name;
     Problem problem;

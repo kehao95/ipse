@@ -1,6 +1,6 @@
-name = "horos"
+name = "ipse"
 version = "0.1.0"
-defaultTargets = ["HorosTheory", "HorosBridge"]
+defaultTargets = ["IpseTheory", "IpseBridge"]
 
 [[require]]
 name = "mathlib"
@@ -8,16 +8,16 @@ scope = "leanprover-community"
 rev = "v4.36.0"
 
 [[lean_lib]]
-name = "HorosTheory"
+name = "IpseTheory"
 srcDir = "theory"
 roots = [
-  "Discovery", "History", "Binding", "Residual", "Series", "Frontier",
+  "Discovery", "Local", "History", "Binding", "Residual", "Series", "Frontier",
   "Network", "Table", "Greedy", "Cost", "Fair", "Schedule", "Choices", "Growth",
   "Projection", "Observation", "Capacity", "Defect", "Split", "Relaxation",
   "Preparation", "Withdrawal",
 ]
 
 [[lean_lib]]
-name = "HorosBridge"
+name = "IpseBridge"
 srcDir = "bootstrap"
 roots = ["Portable", "Ledger", "Bridge"]

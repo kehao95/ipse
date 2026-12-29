@@ -5,7 +5,7 @@ import Mathlib.Data.Fintype.Powerset
 Each P g already includes the permitted ways to complete that goal.
 Capacity counts distinct stored items, not the work of discovering them. -/
 
-namespace Horos.Preparation
+namespace Ipse.Preparation
 variable {G U : Type}
 
 /-- Choose the stock before seeing the goal. The proof may depend on the goal. -/
@@ -100,4 +100,4 @@ theorem no_exchange :
     ∀ r ∈ rows, ∀ c ∈ cols, ¬ Ready covers cells (insert c (rows.erase r)) := by
   decide
 
-end Horos.Preparation
+end Ipse.Preparation

@@ -3,7 +3,7 @@ import Discovery
 
 /-! EVOLUTION §7. Two arms use the same intermediate object. Propagate it into
 every remaining obligation. The final example has three allowed index pairs. -/
-namespace Horos.Binding
+namespace Ipse.Binding
 
 variable {X Z : Type} (pair : X → X → Z)
 
@@ -106,4 +106,4 @@ theorem noninjective_loss :
     ⟨⟨true, rfl, rfl⟩, ⟨true, rfl, rfl⟩⟩
   exact Bool.false_ne_true h
 
-end Horos.Binding
+end Ipse.Binding

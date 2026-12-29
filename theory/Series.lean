@@ -8,7 +8,7 @@ import History
 
 /-! EVOLUTION §5. A cut may have infinitely many rows and columns. Only the
     proposed list of observations is finite. All identities are over ℚ. -/
-namespace Horos.Series
+namespace Ipse.Series
 
 section Discovery
 
@@ -631,4 +631,4 @@ theorem grown_closed : (stream F).Closed grown := by
       ((congrArg (fun s => step s a) ((grown_iff u w).mp eq)).trans (step_exact w a))
 
 end Bits
-end Horos.Series
+end Ipse.Series

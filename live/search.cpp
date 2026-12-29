@@ -1,0 +1,660 @@
+// One writer serializes the changes of state. Workers operate on immutable
+// inputs, including the identity of each argument occurrence. No worklist,
+// search result or support summary has authority to certify an answer.
+#include "search.hpp"
+#include "theory.hpp"
+#include "terms.hpp"
+#include "explore/proof_search.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <condition_variable>
+#include <exception>
+#include <iostream>
+#include <set>
+#include <sstream>
+#include <stdexcept>
+#include <thread>
+
+namespace ipse::live {
+using std::string;
+using std::to_string;
+using Row = std::vector<string>;
+using Names = std::set<string>;
+
+void init(Store& db) {
+    db.transaction([&] {
+        const auto existing=db.rows(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name IN ("
+            "'blocked','questions','revisions','sources','links','items','uses',"
+            "'active','folded','distinctions','answers')");
+        if (!existing.empty() && existing.size()!=11)
+            throw std::runtime_error("incomplete live search schema");
+        db.exec(R"sql(
+CREATE TABLE IF NOT EXISTS blocked(
+ job INTEGER PRIMARY KEY REFERENCES jobs, reason TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS questions(
+ name TEXT PRIMARY KEY, question TEXT NOT NULL, deferred TEXT NOT NULL,
+ horn INTEGER NOT NULL, compact INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS revisions(
+ child TEXT PRIMARY KEY REFERENCES questions, parent TEXT REFERENCES questions, removed TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS sources(
+ id INTEGER PRIMARY KEY, owner TEXT NOT NULL REFERENCES questions, bundle TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS links(
+ src TEXT REFERENCES questions, dst TEXT REFERENCES questions,
+ policy TEXT NOT NULL CHECK(policy IN ('instances','after-root','live')),
+ enabled INTEGER NOT NULL CHECK(enabled IN (0,1)), PRIMARY KEY(src,dst));
+CREATE TABLE IF NOT EXISTS items(
+ id INTEGER PRIMARY KEY, owner TEXT NOT NULL REFERENCES questions,
+ bundle TEXT NOT NULL, head TEXT NOT NULL, need TEXT NOT NULL, support TEXT NOT NULL,
+ origin TEXT NOT NULL, left_id INTEGER, right_id INTEGER, job INTEGER,
+ cost INTEGER NOT NULL, UNIQUE(owner,bundle));
+CREATE TABLE IF NOT EXISTS uses(
+ item INTEGER REFERENCES items, job INTEGER PRIMARY KEY REFERENCES jobs,
+ operation TEXT NOT NULL, first_arg INTEGER, second_arg INTEGER);
+CREATE TABLE IF NOT EXISTS active(
+ seq INTEGER PRIMARY KEY, item INTEGER UNIQUE NOT NULL REFERENCES items,
+ owner TEXT NOT NULL REFERENCES questions, head TEXT NOT NULL, need TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS folded(
+ item INTEGER PRIMARY KEY REFERENCES items, representative INTEGER NOT NULL REFERENCES items,
+ state TEXT NOT NULL, cause INTEGER);
+CREATE TABLE IF NOT EXISTS distinctions(
+ id INTEGER PRIMARY KEY, owner TEXT NOT NULL REFERENCES questions, old_item INTEGER NOT NULL,
+ new_item INTEGER NOT NULL, keep TEXT NOT NULL, lost TEXT NOT NULL,
+ job INTEGER UNIQUE NOT NULL REFERENCES jobs);
+CREATE TABLE IF NOT EXISTS answers(
+ item INTEGER PRIMARY KEY REFERENCES items, owner TEXT REFERENCES questions, bundle TEXT NOT NULL,
+ support TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS by_type ON active(owner,head,seq);
+CREATE INDEX IF NOT EXISTS by_wait ON active(owner,need,seq);
+CREATE INDEX IF NOT EXISTS by_answer ON answers(owner,item);
+CREATE INDEX IF NOT EXISTS by_use ON uses(item,operation);
+CREATE INDEX IF NOT EXISTS by_source ON items(owner,id);
+)sql");
+    });
+}
+
+namespace {
+Row first(Store& db,const string& sql,const Row& args={}) {
+    auto v=db.rows(sql,args);
+    if (v.size()!=1) throw std::runtime_error("missing or ambiguous workspace record");
+    return v.front();
+}
+
+Row tokens(const string& s) {
+    std::istringstream in(s);
+    Row v;
+    string w;
+    while (in >> w) v.push_back(w);
+    return v;
+}
+Names names(string s) {
+    std::replace(s.begin(),s.end(),',',' ');
+    auto v=tokens(s);
+    return {v.begin(),v.end()};
+}
+string join(const Names& ns) {
+    string s;
+    for (const auto& n:ns) s+=(s.empty()?"":" ")+n;
+    return s;
+}
+bool covers(const Names& superset,const Names& wanted) {
+    return std::includes(superset.begin(),superset.end(),wanted.begin(),wanted.end());
+}
+
+Problem question(Store& db,const string& name) {
+    return record::parse_question(first(db,"SELECT question FROM questions WHERE name=?",{name})[0]);
+}
+// Most applications share every declaration of their owning question.
+// Elide only an identical canonical prefix. A smaller exported signature
+// stays self-contained. The portable format outside SQLite never changes.
+string prefix(const string& encoded) {
+    auto end=encoded.find("\ngoal ");
+    if (!encoded.starts_with("ipse1 question\n") || end==string::npos)
+        throw std::runtime_error("invalid question prefix");
+    const auto begin=encoded.find('\n');
+    return "ipse1 bundle"+encoded.substr(begin,end+1-begin);
+}
+string pack(const Bundle& b,const string& base) {
+    auto full=record::encode(b);
+    return full.starts_with(base) ? "=" + full.substr(base.size()) : full;
+}
+Bundle unpack(const string& bytes,const string& q) {
+    return record::parse_bundle(bytes.starts_with("=") ? prefix(q)+bytes.substr(1) : bytes);
+}
+Bundle item(Store& db,const string& id) {
+    const auto r=first(db,"SELECT bundle,question FROM items i JOIN questions q ON q.name=i.owner "
+                          "WHERE i.id=?",{id});
+    return unpack(r[0],r[1]);
+}
+
+// Only use propositional folding when no consumer can inspect a proof term.
+bool horn(const Problem& q) {
+    for (const auto& d:q.signature)
+        if (d.body || (d.type->tag!=Tag::type && !proof_search::Search::horn(d.type))) return false;
+    for (const auto& b:q.context) if (!proof_search::Search::horn(b.type)) return false;
+    return proof_search::Search::horn(q.goal);
+}
+
+void task(Store& db,const string& op,const string& args,bool urgent=false) {
+    db.enqueue(op+" "+args,op,args,urgent);
+}
+
+// Activation has its own sequence: an old sleeping item may be the last
+// party to arrive. At that moment it must see *all* prior active items.
+void activate(Store& db,const string& id) {
+    db.exec("INSERT INTO active(item,owner,head,need) SELECT id,owner,head,need FROM items WHERE id=?", {id});
+    const auto seq=to_string(db.last_id());
+    task(db,"scan",seq+" 0",true);
+    auto role=first(db,"SELECT need,origin FROM items WHERE id=?",{id});
+    if (role[0]=="$pi") task(db,"seek",id+" 1 "+seq);
+    // Catch function obligations already attempted before an import. Pin
+    // the horizon, so resuming never observes a different set of inputs.
+    if ((role[1]=="import" || role[1]=="law") && !db.rows(
+            "SELECT 1 FROM active WHERE owner=(SELECT owner FROM items WHERE id=?) "
+            "AND need='$pi' AND seq<? LIMIT 1",{id,seq}).empty())
+        task(db,"wake",seq+" 0",true);
+}
+
+// A page pins its upper endpoint to the later activation. Splitting a page
+// and publishing all its matches happen in the same transaction.
+constexpr int page = 32;
+void scan(Store& db,const string& seq,const string& cursor) {
+    const auto a=first(db,"SELECT item,owner,head,need FROM active WHERE seq=?",{seq});
+    const auto rows=db.rows(
+        "SELECT seq,item,head,need FROM active WHERE owner=? AND seq>? AND seq<? AND "
+        "((need<>'' AND (need=? OR need='*' OR ?='*')) OR "
+        "(?<>'' AND (head=? OR head='*' OR ?='*'))) ORDER BY seq LIMIT "+to_string(page),
+        {a[1],cursor,seq,a[2],a[2],a[3],a[3],a[3]});
+    auto pair=[&](const string& f,const string& need,const string& x,const string& head) {
+        if (!need.empty() && (need==head || head=="*" || need=="*"))
+            task(db,"apply",f+" "+x,true);
+    };
+    for (const auto& r:rows) {
+        pair(a[0],a[3],r[1],r[2]);
+        pair(r[1],r[3],a[0],a[2]);
+    }
+    if (rows.size()==page) task(db,"scan",seq+" "+rows.back()[0]);
+}
+
+struct Proposal {
+    string bundle,head,need,support,answer,answer_support;
+    long long cost=0;
+    bool atom=false,nested=false;
+};
+
+long long size(T t) {
+    return t ? 1+size(t->left)+size(t->right) : 0;
+}
+
+Proposal inspect(const Bundle& b,const Problem& q) {
+    Proposal p;
+    const auto base=prefix(record::encode(q));
+    p.bundle=pack(b,base);
+    p.head=key(b.problem,b.problem.goal);
+    if (auto ty=domain(b)) {
+        p.head="$pi";
+        p.need=key(b.problem,*ty);
+        p.nested=function_type(b,*ty);
+        if (p.nested) p.need="$pi";
+    }
+    p.support=support(b);
+    p.cost=size(b.proof.term);
+    p.atom=b.problem.goal->tag==Tag::con && p.head!="*";
+    if (auto answer=finish(b,q)) {
+        p.answer=pack(*answer,base);
+        p.answer_support=support(*answer);
+    }
+    return p;
+}
+
+void request_test(Store& db,const string& id,const string& rep) {
+    task(db,"distinguish",id+" "+rep,true);
+}
+
+// Ground atoms with the same current reading may have incompatible
+// futures. Defer only their use in the local table, never their evidence.
+void organize(Store& db,const string& owner,const string& id,const Proposal& p) {
+    if (p.atom) {
+        const auto policy=first(db,"SELECT horn,compact FROM questions WHERE name=?",{owner});
+        if (policy[0]=="1") {
+            auto rows=db.rows("SELECT item,support,cost FROM active JOIN items ON active.item=items.id "
+                              "WHERE active.owner=? AND active.head=? ORDER BY seq",{owner,p.head});
+            for (const auto& r:rows) {
+                if (covers(names(p.support),names(r[1])) && std::stoll(r[2])<=p.cost) {
+                    db.exec("INSERT INTO folded VALUES(?,?,'covered',NULL)",{id,r[0]});
+                    return;
+                }
+            }
+            if (!rows.empty()) {
+                const auto& rep=rows.front()[0];
+                db.exec("INSERT INTO folded VALUES(?,?,'pending',NULL)",{id,rep});
+                if (policy[1]=="0") request_test(db,id,rep);
+                return;
+            }
+        }
+    }
+    activate(db,id);
+}
+
+void share(Store& db,const string& owner,const string& dst,const string& policy,
+           const string& id,const string& op) {
+    if (policy=="instances" && op=="extract") return;
+    task(db,"import",id+" "+dst,true);
+    if (op=="apply" && policy!="instances") task(db,"extract",id+" "+owner);
+}
+
+// Catch up on a newly granted link even if both sides have fallen idle.
+// The immutable upper bound excludes items handled by subsequent publish.
+void catchup(Store& db,const string& owner,const string& dst) {
+    auto hi=first(db,"SELECT coalesce(max(id),0) FROM items WHERE owner=?",{owner})[0];
+    if (hi!="0") task(db,"catchup",owner+" "+dst+" 0 "+hi,true);
+}
+
+void publish(Store& db,const string& owner,const Proposal& p,const Job& job,
+             const string& left,const string& right) {
+    auto jid=to_string(job.id);
+    auto previous=db.rows("SELECT id FROM items WHERE owner=? AND bundle=?",{owner,p.bundle});
+    string id;
+    if (previous.empty()) {
+        db.exec("INSERT INTO items(owner,bundle,head,need,support,origin,left_id,right_id,job,cost) "
+                "VALUES(?,?,?,?,?,?,NULLIF(?,''),NULLIF(?,''),?,?)",
+                {owner,p.bundle,p.head,p.need,p.support,job.kind,left,right,jid,to_string(p.cost)});
+        id=to_string(db.last_id());
+        if (!p.answer.empty())
+            db.exec("INSERT INTO answers VALUES(?,?,?,?)",{id,owner,p.answer,p.answer_support});
+        if (!p.answer.empty()) {
+            const auto delayed=db.rows("SELECT dst FROM links WHERE src=? AND enabled=0",{owner});
+            db.exec("UPDATE links SET enabled=1 WHERE src=? AND enabled=0",{owner});
+            for (const auto& r:delayed) catchup(db,owner,r[0]);
+        }
+        // A revision inherits all later material, including a parent's
+        // imports. The revision tree is acyclic; general links are not.
+        for (const auto& r:db.rows("SELECT child FROM revisions WHERE parent=?",{owner}))
+            task(db,"import",id+" "+r[0],true);
+    } else id=previous.front()[0];
+    // Deduplicate the term, not its uses. An import can later be built
+    // locally; an exported abstraction can later become a local argument.
+    if (job.kind!="extract" && (previous.empty() ||
+        db.rows("SELECT 1 FROM uses WHERE item=? AND operation!='extract' LIMIT 1",{id}).empty())) {
+        organize(db,owner,id,p);
+    }
+    if (job.kind=="apply" || job.kind=="extract" || job.kind=="seek") {
+        for (const auto& r:db.rows("SELECT dst,policy FROM links WHERE src=? AND enabled=1", {owner}))
+            share(db,owner,r[0],r[1],id,job.kind);
+    }
+    db.exec("INSERT INTO uses VALUES(?,?,?,NULLIF(?,''),NULLIF(?,''))",
+            {id,jid,job.kind,left,right});
+}
+
+// Distinguish two recorded routes by retaining exactly one support.
+// This challenges the summary of these routes, never a theorem's truth.
+struct Difference {
+    string keep,lost;
+};
+Difference distinguish(const Bundle& old,const Bundle& fresh) {
+    const auto a=names(support(old)), b=names(support(fresh));
+    // Only a well-formed restriction of this signature is an observation.
+    // Keep the symbols and the same local slots. Never silently drop a type.
+    auto restricted=fresh.problem;
+    Names keep,lost;
+    std::erase_if(restricted.signature,[&](const Decl& d) {
+        if (!d.assumption) return false;
+        if (b.contains(d.name)) { keep.insert(d.name); return false; }
+        if (a.contains(d.name)) lost.insert(d.name);
+        return true;
+    });
+    if (!lost.empty()) {
+        auto retained=check(restricted,fresh.proof);
+        auto previous=check(restricted,old.proof);
+        if (retained.status==Status::abort || previous.status==Status::abort)
+            throw Interrupted("counterexample check budget");
+        if (retained.status==Status::accept && previous.status==Status::reject)
+            return {join(keep),join(lost)};
+        throw std::runtime_error("withdrawal test disagrees with checked ground support");
+    }
+    return {};
+}
+void split(Store& db,const string& id,const string& rep,const Difference& d,const Job& job) {
+    const auto r=db.rows("SELECT i.owner,i.head,i.support,i.cost FROM folded f JOIN items i ON f.item=i.id "
+                         "WHERE f.item=? AND f.representative=? AND f.state='pending'",{id,rep});
+    if (r.empty()) return;
+    const auto& x=r[0];
+    // Another worker may already have restored an equal or cheaper support.
+    for (const auto& a:db.rows("SELECT support,cost FROM active a JOIN items i ON a.item=i.id "
+                               "WHERE a.owner=? AND a.head=?", {x[0],x[1]})) {
+        if (covers(names(x[2]),names(a[0])) && std::stoll(a[1])<=std::stoll(x[3])) {
+            db.exec("UPDATE folded SET state='covered' WHERE item=?",{id});
+            return;
+        }
+    }
+    string cause;
+    if (!d.lost.empty()) {
+        db.exec("INSERT INTO distinctions(owner,old_item,new_item,keep,lost,job) VALUES(?,?,?,?,?,?)",
+                {x[0],rep,id,d.keep,d.lost,to_string(job.id)});
+        cause=to_string(db.last_id());
+    }
+    // Recovery without a witness (e.g. cheaper terms or local slots)
+    // is conservative. It never counts as a confirmed distinction.
+    db.exec("UPDATE folded SET state=?,cause=NULLIF(?,'') WHERE item=?",
+            {cause.empty()?"retained":"restored",cause,id});
+    activate(db,id);
+}
+
+
+using Commit = std::function<void()>;
+// All expensive operations run on independently reconstructed inputs,
+// outside the write transaction. No pointer survives in a durable job.
+Commit compute(Store& db,const Job& job) {
+    const auto a=tokens(job.payload);
+    const auto& op=job.kind;
+    if (op=="catchup" && a.size()==4) return [&db,a]{
+        auto policy=first(db,"SELECT policy FROM links WHERE src=? AND dst=? AND enabled=1",{a[0],a[1]})[0];
+        auto rows=db.rows("SELECT id,CASE WHEN max(operation='apply') THEN 'apply' "
+                          "WHEN max(operation='seek') THEN 'seek' ELSE 'extract' END "
+                          "FROM items JOIN uses ON item=id WHERE owner=? AND id>? AND id<=? "
+                          "AND operation IN ('apply','extract','seek') GROUP BY id ORDER BY id LIMIT "+to_string(page),
+                          {a[0],a[2],a[3]});
+        for (const auto& r:rows) share(db,a[0],a[1],policy,r[0],r[1]);
+        if (rows.size()==page) task(db,"catchup",a[0]+" "+a[1]+" "+rows.back()[0]+" "+a[3]);
+    };
+    if (a.size()!=(op=="seek"?3:2)) throw std::runtime_error("malformed work record");
+    if (op=="wake") return [&db,a]{
+        auto waits=db.rows("SELECT seq,item FROM active WHERE owner=(SELECT owner FROM active WHERE seq=?) "
+                           "AND need='$pi' AND seq>? AND seq<? ORDER BY seq LIMIT "+to_string(page),
+                           {a[0],a[1],a[0]});
+        for (const auto& r:waits) task(db,"seek",r[1]+" 1 "+a[0],true);
+        if (waits.size()==page) task(db,"wake",a[0]+" "+waits.back()[0]);
+    };
+    if (op=="scan") return [&db,a]{ scan(db,a[0],a[1]); };
+    if (op=="distinguish") {
+        auto diff=distinguish(item(db,a[1]),item(db,a[0]));
+        return [&db,job,a,diff]{ split(db,a[0],a[1],diff,job); };
+    }
+    if (op=="seed") {
+        auto src=first(db,"SELECT bundle FROM sources WHERE id=? AND owner=?", {a[1],a[0]});
+        const auto q=question(db,a[0]);
+        auto p=inspect(unpack(src[0],record::encode(q)),q);
+        return [&db,job,a,p=std::move(p)] { publish(db,a[0],p,job,"",""); };
+    }
+    if (op=="law") {
+        auto q=question(db,a[1]);
+        auto p=inspect(import_law(db,a[0],q),q);
+        return [&db,job,a,p=std::move(p)] { publish(db,a[1],p,job,"",""); };
+    }
+    auto owner=first(db,"SELECT owner FROM items WHERE id=?", {a[0]})[0];
+    auto b=item(db,a[0]);
+    std::optional<Bundle> out;
+    string other;
+    if (op=="apply") {
+        other=a[1];
+        if (first(db,"SELECT owner FROM items WHERE id=?",{other})[0]!=owner)
+            throw std::runtime_error("application across scopes");
+        out=live::apply(b,item(db,other));
+    } else if (op=="seek") {
+        const auto depth=std::stoul(a[1]);
+        if (!depth || depth>128) throw std::runtime_error("bad depth");
+        auto omit=first(db,"SELECT deferred FROM questions WHERE name=?", {owner});
+        std::vector<Bundle> imports;
+        for (const auto& row:db.rows(
+                "SELECT item FROM active JOIN items ON items.id=active.item "
+                "WHERE active.owner=? AND seq<=? AND origin IN ('import','law') AND item!=? ORDER BY seq",
+                {owner,a[2],a[0]}))
+            imports.push_back(item(db,row[0]));
+        out=seek_argument(b,static_cast<unsigned>(depth),names(omit[0]),imports);
+        if (!out && depth<128) return [&db,a,depth]{
+            task(db,"seek",a[0]+" "+to_string(depth*2)+" "+a[2]);
+        };
+    } else if (op=="import") {
+        if (db.rows("SELECT 1 FROM links WHERE src=? AND dst=? AND enabled=1",{owner,a[1]}).empty())
+            throw std::runtime_error("missing import authorization");
+        owner=a[1];
+        out=transfer(b,opened(question(db,owner)));
+    } else if (op=="extract") {
+        if (a[1]!=owner) throw std::runtime_error("bad extraction owner");
+        out=live::extract(b);
+    } else throw std::runtime_error("unknown work kind");
+    if (!out) return []{};
+    auto p=inspect(*out,question(db,owner));
+    return [&db,job,owner,a,other,p=std::move(p)] {
+        publish(db,owner,p,job,a[0],other);
+    };
+}
+
+} // namespace
+
+std::vector<Bundle> source_answers(Store& db,const string& owner) {
+    const auto raw=record::encode(question(db,owner));
+    std::vector<Bundle> out;
+    for (const auto& row:db.rows("SELECT bundle FROM answers WHERE owner=? ORDER BY item",{owner})) {
+        auto b=unpack(row[0],raw);
+        if (record::encode(b.problem)!=raw) throw std::runtime_error("answer question mismatch");
+        out.push_back(std::move(b));
+    }
+    return out;
+}
+
+void add(Store& db,const string& name,const string& file,const string& defer,bool compact) {
+    if (!valid_name(name)) throw std::runtime_error("expected a question identifier");
+    const auto q=record::question(file);
+    validate(q);
+    const auto omit=names(defer);
+    auto remaining=omit;
+    const auto base=prefix(record::encode(q));
+    auto raw=seeds(q);
+    auto is_horn=horn(q);
+    if (compact && !is_horn) throw std::runtime_error("compact requires a ground Horn table");
+    db.transaction([&]{
+        db.exec("INSERT INTO questions VALUES(?,?,?,?,?)",
+                {name,record::encode(q),join(omit),is_horn?"1":"0",compact?"1":"0"});
+        for (const auto& b:raw) {
+            auto t=b.proof.term;
+            if (t->tag==Tag::con && omit.contains(t->name)) {
+                remaining.erase(t->name);
+                continue;
+            }
+            db.exec("INSERT INTO sources(owner,bundle) VALUES(?,?)",{name,pack(b,base)});
+            task(db,"seed",name+" "+to_string(db.last_id()));
+        }
+        if (!remaining.empty()) throw std::runtime_error("unknown deferred rule "+*remaining.begin());
+    });
+}
+
+void link(Store& db,const string& from,const string& to,const string& policy) {
+    if (from==to) throw std::runtime_error("self link");
+    if (policy!="live" && policy!="after-root" && policy!="instances")
+        throw std::runtime_error("unknown sharing policy");
+    db.transaction([&]{
+        const bool enabled=policy!="after-root" ||
+            !db.rows("SELECT 1 FROM answers WHERE owner=? LIMIT 1",{from}).empty();
+        auto old=db.rows("SELECT policy FROM links WHERE src=? AND dst=?", {from,to});
+        if (!old.empty()) {
+            if (old.front()[0]!=policy) throw std::runtime_error("link policy mismatch");
+            return;
+        }
+        db.exec("INSERT INTO links VALUES(?,?,?,?)",{from,to,policy,enabled?"1":"0"});
+        if (enabled) catchup(db,from,to);
+    });
+}
+
+// Immutable versions keep delayed results from reintroducing a withdrawn
+// premise. Transfer rechecks against the new signature, including the types
+// of every retained declaration. Only the selected child is revised.
+void withdraw(Store& db,const string& from,const string& to,const string& givens) {
+    if (!valid_name(to)) throw std::runtime_error("invalid new question name");
+    auto q=question(db,from);
+    const auto original=record::encode(q);
+    const auto cut=names(givens);
+    if (cut.empty()) throw std::runtime_error("empty withdrawal");
+    auto missing=cut;
+    std::erase_if(q.signature,[&](const Decl& d){
+        return d.assumption && missing.erase(d.name)!=0;
+    });
+    if (!missing.empty()) throw std::runtime_error("not a given: "+*missing.begin());
+    validate(q);
+    auto omit=names(first(db,"SELECT deferred FROM questions WHERE name=?", {from})[0]);
+    for (const auto& n:cut) omit.erase(n);
+    db.transaction([&]{
+        db.exec("INSERT INTO questions VALUES(?,?,?,?,0)",
+                {to,record::encode(q),join(omit),horn(q)?"1":"0"});
+        db.exec("INSERT INTO revisions VALUES(?,?,?)",{to,from,join(cut)});
+        db.exec("INSERT INTO links VALUES(?,?,'live',1)",{from,to});
+        // Existing and late constructions all go through the same transfer
+        // check. No client can grant a new axiom by naming a parent.
+        for (const auto& r:db.rows("SELECT id,support FROM items WHERE owner=? ORDER BY id",{from})) {
+            auto s=names(r[1]);
+            if (std::none_of(cut.begin(),cut.end(),[&](const string& n){return s.contains(n);}))
+                task(db,"import",r[0]+" "+to,true);
+        }
+        const auto base=prefix(record::encode(q));
+        for (const auto& r:db.rows("SELECT bundle FROM sources WHERE owner=? ORDER BY id",{from})) {
+            auto source=unpack(r[0],original);
+            if (source.proof.term->tag==Tag::con && cut.contains(source.proof.term->name)) continue;
+            source.problem.signature=q.signature;
+            db.exec("INSERT INTO sources(owner,bundle) VALUES(?,?)",{to,pack(source,base)});
+            task(db,"seed",to+" "+to_string(db.last_id()));
+        }
+    });
+}
+
+void refine(Store& db,const string& name) {
+    db.transaction([&]{
+        question(db,name);
+        db.exec("UPDATE questions SET compact=0 WHERE name=?",{name});
+        for (const auto& r:db.rows("SELECT item,representative FROM folded f JOIN items i ON i.id=f.item "
+                                  "WHERE owner=? AND state='pending' ORDER BY item",{name}))
+            request_test(db,r[0],r[1]);
+    });
+}
+
+int run(Store& db,const Budget& b) {
+    using Clock=std::chrono::steady_clock;
+    const auto start=Clock::now();
+    if (!b.until.empty()) question(db,b.until);
+    std::mutex gate;
+    std::condition_variable ready;
+    std::exception_ptr error;
+    string stop;
+    long long issued=0,completed=0;
+    auto worker=[&] {
+        try {
+            for (;;) {
+                std::optional<Job> job;
+                {
+                    std::unique_lock lock(gate);
+                    if (error || !stop.empty()) return;
+                    if (issued>=b.steps) stop="steps";
+                    else if (b.ms && std::chrono::duration_cast<std::chrono::milliseconds>(
+                                 Clock::now()-start).count()>=b.ms) stop="time";
+                    else if (b.bytes && db.bytes()>=b.bytes) stop="space";
+                    else if (!b.until.empty() && !db.rows("SELECT 1 FROM answers WHERE owner=? LIMIT 1",
+                                                         {b.until}).empty()) stop="answer";
+                    if (!stop.empty()) return;
+                    job=db.take();
+                    if (!job) {
+                        if (issued==completed) return;
+                        ready.wait(lock);
+                        continue;
+                    }
+                    ++issued;
+                }
+                Commit publish_delta;
+                try {
+                    publish_delta=compute(db,*job);
+                } catch (const record::Missing& why) {
+                    // Repeating a fixed-limit check on every restart can
+                    // starve unrelated work. Retain the input and cause.
+                    publish_delta=[&db,id=job->id,message=string(why.what())]{
+                        db.exec("INSERT INTO blocked VALUES(?,?)",{to_string(id),message});
+                    };
+                }
+                {
+                    std::lock_guard lock(gate);
+                    if (!db.complete(*job,publish_delta)) throw std::runtime_error("stale live attempt");
+                    ++completed;
+                    ready.notify_all();
+                }
+            }
+        } catch (...) {
+            std::lock_guard lock(gate);
+            if (!error) error=std::current_exception();
+            ready.notify_all();
+        }
+    };
+    std::vector<std::thread> workers;
+    try {
+        for (unsigned i=1;i<b.workers;++i) workers.emplace_back(worker);
+    } catch (...) {
+        {
+            std::lock_guard lock(gate);
+            error=std::current_exception();
+            ready.notify_all();
+        }
+        for (auto& w:workers) w.join();
+        throw;
+    }
+    worker();
+    for (auto& w:workers) w.join();
+    if (error) std::rethrow_exception(error);
+    std::cout<<"stop="<<(stop.empty()?"idle":stop)<<" issued="<<issued
+             <<" completed="<<completed<<" workers="<<b.workers<<'\n';
+    show(db,false);
+    return 0;
+}
+
+void show(Store& db,bool trace) {
+    const auto stats=first(db,"SELECT (SELECT count(*) FROM attempts),"
+                             "(SELECT count(*) FROM attempts WHERE state='interrupted'),"
+                             "(SELECT count(*) FROM jobs WHERE state='ready'),"
+                             "(SELECT count(*) FROM jobs WHERE state='running'),"
+                             "(SELECT count(*) FROM distinctions),"
+                             "(SELECT count(*) FROM folded WHERE state='pending'),"
+                             "(SELECT count(*) FROM blocked)");
+    std::cout<<"attempts="<<stats[0]<<" interrupted="<<stats[1]<<" ready="<<stats[2]
+             <<" running="<<stats[3]<<" splits="<<stats[4]<<" pending="<<stats[5]<<" blocked="<<stats[6]<<'\n';
+    for (const auto& r:db.rows("SELECT name,(SELECT count(*) FROM answers WHERE owner=name),"
+                              "(SELECT count(*) FROM items WHERE owner=name) FROM questions ORDER BY name"))
+        std::cout<<"question="<<r[0]<<" candidates="<<r[1]<<" items="<<r[2]<<'\n';
+    if (!trace) return;
+    for (const auto& r:db.rows("SELECT id,payload,state FROM jobs WHERE kind='law' ORDER BY id"))
+        std::cout<<"law_job="<<r[0]<<" request=["<<r[1]<<"] state="<<r[2]<<'\n';
+    for (const auto& r:db.rows("SELECT job,reason FROM blocked ORDER BY job"))
+        std::cout<<"blocked="<<r[0]<<" unresolved="<<r[1]<<'\n';
+    for (const auto& r:db.rows(
+            "SELECT i.id,i.owner,i.origin,i.left_id,i.right_id,i.head,i.need,i.support,i.job,"
+            "a.seq,f.state,f.cause,s.item FROM items i LEFT JOIN active a ON a.item=i.id "
+            "LEFT JOIN folded f ON f.item=i.id LEFT JOIN answers s ON s.item=i.id ORDER BY i.id"))
+        std::cout<<"item="<<r[0]<<" owner="<<r[1]<<" via="<<r[2]<<" left="<<r[3]<<" right="<<r[4]
+                 <<" head="<<r[5]<<" need="<<r[6]<<" support=["<<r[7]<<"] job="<<r[8]
+                 <<" activation="<<r[9]<<" fold="<<r[10]<<" split="<<r[11]<<" answer="<<r[12]<<'\n';
+    for (const auto& r:db.rows("SELECT id,owner,old_item,new_item,keep,lost,job FROM distinctions ORDER BY id"))
+        std::cout<<"split="<<r[0]<<" owner="<<r[1]<<" old="<<r[2]<<" new="<<r[3]
+                 <<" retain=["<<r[4]<<"] lost="<<r[5]<<" job="<<r[6]<<'\n';
+}
+
+int deliver(Store& db,const string& name,const string& file,const string& path,const string& avoid) {
+    auto q=record::question(file);
+    validate(q);
+    auto original=question(db,name);
+    if (record::encode(original)!=record::encode(q))
+        throw std::runtime_error("question mismatch");
+    auto skip=names(avoid);
+    auto unknown=skip;
+    for (const auto& decl:q.signature) unknown.erase(decl.name);
+    for (size_t i=0;i<q.context.size();++i) unknown.erase("#"+to_string(i));
+    if (!unknown.empty()) throw std::runtime_error("unknown avoided input: "+*unknown.begin());
+    for (const auto& r:db.rows("SELECT a.item,a.bundle FROM answers a JOIN items i ON i.id=a.item "
+                              "WHERE a.owner=? ORDER BY i.cost,i.id",{name})) {
+        auto b=unpack(r[1],record::encode(q));
+        if (record::encode(b.problem)!=record::encode(q)) throw std::runtime_error("answer mismatch");
+        auto deps=names(support(b));
+        if (std::any_of(skip.begin(),skip.end(),[&](const string& x){return deps.contains(x);})) continue;
+        const auto proof=record::encode(q,b.proof);
+        write_new_file(path,proof);
+        std::cout<<"proved question="<<name<<" item="<<r[0]<<" support=["<<join(deps)<<"]\n";
+        return 0;
+    }
+    std::cerr<<"unresolved no eligible proof in this workspace\n";
+    return 2;
+}
+} // namespace ipse::live

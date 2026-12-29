@@ -89,7 +89,7 @@ $$
 在仓库根目录执行 `sh explore/residual/run.sh`，第一行给出临时目录。脚本重跑 H4，核对题面指纹、九组联合证明和导出后恢复的证明，还会检查改写修正或取等点、缺少上界模块、缺少新增规则的情况。令 `d` 为第一行所示目录，可独立重放主例并比较中点构造预算。
 
 ```sh
-v="$(sed -n '1s/^work=//p' "$d/h4.log")/bin/horos"
+v="$(sed -n '1s/^work=//p' "$d/h4.log")/bin/ipse"
 "$v" replay "$d/problems/gap.target" "$d/gap.result"
 "$v" replay "$d/gap.old" "$d/gap.derived"
 "$v" replay "$d/problems/mid.target" "$d/mid.result"

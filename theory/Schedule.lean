@@ -13,7 +13,7 @@ each task. One tick buys one unit of work, independently of planning cost.
 The scheduler's private state can include its entire observation history.
 -/
 
-namespace Horos.Schedule
+namespace Ipse.Schedule
 
 open Finset
 noncomputable section
@@ -330,4 +330,4 @@ theorem optimal (F : Finset (Finset U)) (a b d : ℕ) :
     exact le_trans hmul (le_trans (Nat.mul_le_mul_right _ h) (Nat.le_add_right _ _))
 
 end
-end Horos.Schedule
+end Ipse.Schedule

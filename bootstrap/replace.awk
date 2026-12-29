@@ -19,7 +19,7 @@ $1=="theorem" && ($2 in rule) {
     print
     if ((getline) <= 0 || !/^  /) exit 1
   }
-  print $0 " := by horos_prove" rule[name]
+  print $0 " := by ipse_prove" rule[name]
   skip=1
   next
 }

@@ -3,7 +3,7 @@ import Network
 /-! Extract one inclusion-minimal blocker without enumerating routes.
     The Boolean query must decide reachability under the proposed supplies.
     It does not run a boundary proof search or interpret its silence. -/
-namespace Horos.Greedy
+namespace Ipse.Greedy
 
 variable {U J : Type} [Fintype U] [DecidableEq U]
 variable {R : Rules J U} {j : J} {ask : Finset U → Bool}
@@ -66,4 +66,4 @@ theorem one_pass (answers : ∀ D, ask D = true ↔ R.Reach D j)
   have visit : x ∈ order := List.mem_toFinset.mp (all.symm ▸ sub hx)
   exact essential x visit hx (hit_mono (Finset.subset_erase.mpr ⟨proper.1, missing⟩) hit)
 
-end Horos.Greedy
+end Ipse.Greedy

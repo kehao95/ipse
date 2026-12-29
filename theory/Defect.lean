@@ -7,7 +7,7 @@ are finite. The labels of the summary need not be finite. -/
 
 noncomputable section
 open scoped Classical
-namespace Horos.Projection
+namespace Ipse.Projection
 open History
 
 variable {H Z A U : Type} [Fintype H] (π : H → Z)
@@ -101,4 +101,4 @@ theorem exact_budget (r : ℕ) :
   simp_rw [defect_eq_zero_iff, proj_rank]
   exact X.capacity_iff r
 
-end Horos.Projection
+end Ipse.Projection

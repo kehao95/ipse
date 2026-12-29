@@ -6,11 +6,11 @@
 #include <string_view>
 
 namespace {
-using namespace horos;
+using namespace ipse;
 int usage() {
-    std::cerr << "horos check QUESTION PROOF [--use MODULE] [--save BUNDLE] [--steps N]\n"
-                 "horos replay QUESTION BUNDLE [--steps N]\n"
-                 "horos export QUESTION BUNDLE NAME MODULE\n";
+    std::cerr << "ipse check QUESTION PROOF [--use MODULE] [--save BUNDLE] [--steps N]\n"
+                 "ipse replay QUESTION BUNDLE [--steps N]\n"
+                 "ipse export QUESTION BUNDLE NAME MODULE\n";
     return 2;
 }
 
@@ -81,7 +81,7 @@ int run(int argc, char** argv) {
 
 int main(int argc, char** argv) try {
     return run(argc, argv);
-} catch (const horos::record::Missing& e) {
+} catch (const ipse::record::Missing& e) {
     std::cerr << "abort " << e.what() << '\n'; return 2;
 } catch (const std::bad_alloc&) {
     std::cerr << "abort memory budget\n"; return 2;

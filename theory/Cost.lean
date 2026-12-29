@@ -4,7 +4,7 @@ import Mathlib.Algebra.Order.BigOperators.Group.Finset
 /-! Inside and outside costs count occurrences. Shared costs count identities.
 The cut has a specific judgment p, including its binding and environment. -/
 
-namespace Horos.Rules
+namespace Ipse.Rules
 variable {J U : Type} (R : Rules J U) (D : Finset U) (p : J)
 
 /-- A proof tree with exactly one occurrence of p left unpaid. -/
@@ -90,4 +90,4 @@ theorem shared_pruning [DecidableEq U] [Fintype U] (w : U → ℕ) (W : Finset U
   exact ⟨S, mem, sub, Finset.sum_le_sum_of_subset
     (Finset.union_subset_union sub (Finset.Subset.refl W))⟩
 
-end Horos.Rules
+end Ipse.Rules

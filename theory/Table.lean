@@ -2,7 +2,7 @@ import Network
 /-! A finite presentation makes the reachability query decidable. Inputs are
 ground rules, not arbitrary propositions or programs for enumerating terms. -/
 
-namespace Horos
+namespace Ipse
 
 structure Table (J U : Type) where
   seeds : List (J × Finset U × ℕ)
@@ -50,4 +50,4 @@ theorem correct (j : J) (D : Finset U) : T.ask j D = true ↔ T.rules.Reach D j 
   (eval_iff T D _ j).trans (Rules.saturation _ _ _)
 
 end Table
-end Horos
+end Ipse

@@ -13,8 +13,8 @@ representation-tightens-upper-zero 0 used definition quadraticUpperZero
 representation-affine-family 0 used definition affineFamilyAttainsB
 representation-upper-one-unattained 1 expected (RealProof ((realEqual (scoreSquare realZero)) realOne))
 representation-mixed-candidates 1 expected (Pi Real (Pi (RealProof (memberB
-observation-bits 0 used definition HorosGap
-observation-square 0 used definition HorosGap
+observation-bits 0 used definition IpseGap
+observation-square 0 used definition IpseGap
 observation-square-upper 0 used assumption AbsBound
 observation-signed 1 definition SignedCollision.value.arg: expected ((EqSign
 observation-split-predictor 1 definition SplitPrediction.value: expected (Pi

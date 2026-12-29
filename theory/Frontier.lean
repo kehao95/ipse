@@ -5,7 +5,7 @@ import Mathlib.Data.Fintype.Basic
 A support is sufficient. A blocker is inclusion-minimal among sets
 meeting every support. Neither notion asserts that an atom is false. -/
 
-namespace Horos
+namespace Ipse
 variable {U : Type} [DecidableEq U]
 
 def Hits (F : Finset (Finset U)) (T : Finset U) : Prop :=
@@ -124,4 +124,4 @@ theorem pivotal_iff (x : U) :
       exact Finset.mem_insert.mpr (.inl e)
     · exact Finset.mem_insert.mpr (.inr (Finset.mem_compl.mpr b))
 
-end Horos
+end Ipse

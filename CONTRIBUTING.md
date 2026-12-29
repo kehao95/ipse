@@ -1,4 +1,4 @@
-# Contributing to Horos
+# Contributing to Ipse
 
 Small examples that expose a missing distinction are especially welcome. Include the original question, the allowed premises, the outcome you expected and the outcome you observed. A useful example can be a proof, a counterexample or a search that should have stayed open.
 
@@ -6,9 +6,9 @@ Small examples that expose a missing distinction are especially welcome. Include
 
 - For the checker and proof records, run `sh test.sh`.
 - For search and premise changes, run `sh explore/residual/run.sh`.
-- For Lean, follow [the setup instructions](README.md#rebuild-lean-proofs), run the theory checks and replay the bootstrap. For reuse changes, include the transfer controls.
+- For Lean, follow [the setup instructions](README.md#quick-start), run the theory checks and replay the bootstrap. For reuse changes, include the transfer controls.
 
-If you already have precompiled dependencies, set `HOROS_PACKAGES` to the absolute path of a compatible Lake packages directory. Do not include local caches, generated binaries or personal paths in commits.
+If you already have precompiled dependencies, set `IPSE_PACKAGES` to the absolute path of a compatible Lake packages directory. Do not include local caches, generated binaries or personal paths in commits.
 
 ## Review criteria
 

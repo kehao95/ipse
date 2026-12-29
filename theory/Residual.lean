@@ -7,7 +7,7 @@ import Mathlib.Tactic.Ring
 /-! A visible parameter u selects one correction for every hidden x.
 Pointwise optimality compares all real corrections, including negative ones. -/
 
-namespace Horos.Residual
+namespace Ipse.Residual
 variable {U X : Type} {L B : U → X → ℝ} {F G : U → ℝ} {w : U → X}
 
 def Upper (L B : U → X → ℝ) (F : U → ℝ) := ∀ u x, L u x ≤ B u x + F u
@@ -185,9 +185,9 @@ theorem Certificate.old_iff {P : U → Prop} (h : Certificate P L B F w) (u : U)
     exact le_antisymm (h.minimal u 0 (fun x => by simpa using old x)) (h.nonnegative u)
   · exact recover h.upper u
 
-/-- Over the reals, the diagonal is also necessary for the uniform HorosGap bound. -/
+/-- Over the reals, the diagonal is also necessary for the uniform IpseGap bound. -/
 theorem gap_iff (p q : ℝ) :
     (∀ a b : ℝ, |a - b| ≤ 2 * max |a - p| |b - q|) ↔ p = q := by
   simpa only [Prod.forall, abs_eq_zero, sub_eq_zero] using gap.old_iff (p, q)
 
-end Horos.Residual
+end Ipse.Residual

@@ -3,7 +3,7 @@ import Mathlib.Logic.Function.Basic
 /-! One conditional construction. The two problems may even have different
 answer types. All dependencies on the question and its assumptions are
 parameters of the predicates. This file assumes no list of candidate answers. -/
-namespace Horos
+namespace Ipse
 
 structure Refinement {X Y : Type} (goal : X → Prop) (need : Y → Prop) where
   build : Y → X
@@ -165,4 +165,4 @@ theorem shortcut {Z : Type} {R : Z → Prop} {r : Refinement P Q} {s : Refinemen
   exact .apply r (sub hr) (.apply s (sub hs) hy)
 
 end Discovery
-end Horos
+end Ipse

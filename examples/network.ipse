@@ -1,0 +1,32 @@
+ipse1 network
+slice 3 重名
+node "root"
+node "left"
+node "right"
+edge 0 2 1 2 - ["combine", 2]
+edge 2 0 - "fact"
+edge 1 0 - "other"
+edge 1 0 - "unused"
+tree 0 2 1
+export 0 "whole"
+export 2 "part"
+end
+slice 2 重名
+node "next"
+node "shared"
+edge 1 0 0/2 "use"
+edge 0 2 1 1 - "join"
+edge 1 0 0/0 "candidate"
+tree 1 0 0
+export 1 "together"
+end
+slice 1 result here
+node "target"
+edge 0 0 1/1 "use"
+tree 0
+end
+slice 1 pending
+node "pending"
+edge 0 0 0/0 "unselected"
+open
+end

@@ -5,7 +5,7 @@
 #include <iostream>
 
 namespace {
-using namespace horos;
+using namespace ipse;
 using record::Bundle;
 
 const T vertex = c("Vertex"), connected = c("Connected");

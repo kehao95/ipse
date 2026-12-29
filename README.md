@@ -1,21 +1,21 @@
-# Horos
+# Ipse
 
 [中文介绍](README.zh-CN.md) · [Kernel](core/kernel.cpp) · [Proof networks](bootstrap/NETWORK.md) · [Contributing](CONTRIBUTING.md)
 
 **Can a proof help solve a later problem even when its conclusion is useless there?**
 
-Horos is a research project on finding and reusing intermediate lemmas. It records the steps of a derivation, turns the local assumptions that a step uses into explicit parameters, and tries the resulting construction on a new goal. A new application has to pass the checker in its own context.
+Ipse is a research project on finding and reusing intermediate lemmas. It records the steps of a derivation, turns the local assumptions that a step uses into explicit parameters, and tries the resulting construction on a new goal. A new application has to pass the checker in its own context.
 
-For example, a proof about enlarging a collection of rules contains a useful induction step. Horos can extract that step, drop an unused assumption, and apply it **twice** with different arguments in a later proof. See [the two theorems](theory/Discovery.lean) and [the experiment](bootstrap/README.md).
+For example, a proof about enlarging a collection of rules contains a useful induction step. Ipse can extract that step, drop an unused assumption, and apply it **twice** with different arguments in a later proof. See [the two theorems](theory/Discovery.lean) and [the experiment](bootstrap/README.md).
 
-## Try the standalone checker
+## Quick start
 
-Use a C++20 compiler and a POSIX shell. The native code uses the C++ standard library. The test suite also uses `awk`, `sed`, and `shasum`. Run these commands from the repository root.
+Use a C++20 compiler and a POSIX shell. The standalone checker uses the C++ standard library. For the [live workspace and proof distillation](live/README.md), build with SQLite 3 headers and library available. The [local computation model](theory/LOCAL.md) describes the theory. The test suite also uses `awk`, `sed`, and `shasum`. Run these commands from the repository root.
 
 ```sh
 sh test.sh
 sh build.sh build
-build/network examples/network.horos
+build/network examples/network.ipse
 ```
 
 The sample network has three closed slices and one open question. The network reader checks the structure of the selected proof trees. The rules and their application to a concrete mathematical problem still need verification.
@@ -28,10 +28,10 @@ The first problem concerns two strings that a predictor cannot distinguish. The 
 build/examples build/inputs
 a=build/inputs/observation-bits
 b=build/inputs/observation-square
-build/horos check "$a.question" "$a.proof" --save build/first
-build/horos export "$a.question" build/first HorosGap build/gap
-build/horos check "$b.question" "$b.proof" --use build/gap --save build/second
-build/horos replay "$b.question" build/second
+build/ipse check "$a.question" "$a.proof" --save build/first
+build/ipse export "$a.question" build/first IpseGap build/gap
+build/ipse check "$b.question" "$b.proof" --use build/gap --save build/second
+build/ipse replay "$b.question" build/second
 ```
 
 The recipient checks the lemma against its own allowed declarations. Try omitting `--use build/gap` from the second check. It should reject the missing definition. The exit codes for the checker are 0 for acceptance, 1 for rejection and 2 for an interrupted check.
@@ -55,7 +55,7 @@ The bootstrap works on temporary copies. It withholds 14 proof bodies, reconstru
 work=$(sed -n '1s/^work=//p' build-bootstrap.log)
 sh examples/lean/run.sh "$work"
 sh bootstrap/transfer.sh "$work"
-sh bootstrap/grow.sh "$work" "$work/evidence/network.horos" bootstrap/cases/A.lean
+sh bootstrap/grow.sh "$work" "$work/evidence/network.ipse" bootstrap/cases/A.lean
 ```
 
 The [Lean round trip](examples/lean/run.sh) takes a proof from `Offers.mono`, extracts its subproofs and attempts `shortcut` without importing either theorem. It writes `clean/Delivered.lean` in a new temporary directory, compiles it with only the mathematical basis, and checks the result against the original target.
@@ -68,8 +68,8 @@ On three small provable transfer questions, the search solved one with only whol
 - The [search code](explore/) proposes constructions. Search failure leaves a question open.
 - The [Lean bridge](bootstrap/Bridge.lean) rebuilds concrete proofs and submits them to Lean. The current interchange format supports closed, monomorphic terms. Run only trusted Lean source and build scripts.
 
-[Kernel specification](SPEC.md), [mathematical foundations](FOUNDATIONS.md), [research philosophy](PHILOSOPHY.md) and [theory guide](theory/README.md) are available in Chinese. Horos is an experimental implementation. Its file formats may change.
+[Kernel specification](SPEC.md), [mathematical foundations](FOUNDATIONS.md), [research philosophy](PHILOSOPHY.md) and [theory guide](theory/README.md) are available in Chinese. Ipse is an experimental implementation. Its file formats may change.
 
 ## License
 
-Horos uses the [MIT + No Capture License (MITNC-1.1)](LICENSE). This is a source-available license. Section 2 defines which parties are excluded.
+Ipse uses the [MIT + No Capture License (MITNC-1.1)](LICENSE). This is a source-available license. Section 2 defines which parties are excluded.

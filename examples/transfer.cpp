@@ -1,6 +1,6 @@
 #include "examples.hpp"
 
-namespace horos {
+namespace ipse {
 namespace {
 
 const T real = c("Real"), zero = c("Zero"), one = c("One");
@@ -212,7 +212,7 @@ Decl gap() {
         congruent(lam("x", real, add(left, v("x"))), dist(q, b), right, c("DistanceSymmetry")(q, b)), moved);
     const T bounded_sum = c("AddLe")(left, right, m, m, c("MaxLeft")(left, right), c("MaxRight")(left, right));
     const T body = c("LeTrans")(total, symmetric_sum, add(m, m), symmetric, bounded_sum);
-    return {"HorosGap",
+    return {"IpseGap",
             pi({{"a", real}, {"b", real}, {"p", real}, {"q", real}}, arrow(equal_predictions, le(total, add(m, m)))),
             lam({{"a", real}, {"b", real}, {"p", real}, {"q", real}, {"same", equal_predictions}}, body)};
 }
@@ -223,7 +223,7 @@ T contradict_threshold(T a, T b, T p, T q, T threshold, T equal_predictions,
                        T distance_is_double_threshold, T first_small, T second_small) {
     const T left = dist(a, p), right = dist(b, q), m = max(left, right);
     const T total = dist(a, b), twice_threshold = add(threshold, threshold), twice_m = add(m, m);
-    const T bounded = c("HorosGap")(a, b, p, q, equal_predictions);
+    const T bounded = c("IpseGap")(a, b, p, q, equal_predictions);
     const T double_bound = c("LeReplaceLeft")(total, twice_threshold, twice_m,
                                              distance_is_double_threshold, bounded);
     return c("LtClash")(m, threshold, c("MaxLt")(left, right, threshold, first_small, second_small),
@@ -426,4 +426,4 @@ std::vector<Example> transfer_examples() {
             signed_recovery(), split_recovery()};
 }
 
-} // namespace horos
+} // namespace ipse

@@ -1,6 +1,6 @@
 import Bridge
 import History
-open Horos.History
+open Ipse.History
 example : ¬ (∀ {U V W T S L : Type}
     (machine : System U V W) (tick : V) (view : U → S) (cache : U → T) (label : U → L)
     (_sees : Depends cache view) (_labels : Depends cache label)
