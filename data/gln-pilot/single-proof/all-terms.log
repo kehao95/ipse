@@ -1,0 +1,25 @@
+shared0: occurrences=63, proof=false, nodes=22014 → 15693
+shared0: 1 + Multiset.count a A + Multiset.count a B + SectionsAndComplements.Close.Gu.Order.pairs A B
+shared1: occurrences=81, proof=false, nodes=15693 → 10904
+shared1: Multiset.countP fun p => p.1 = p.2
+shared2: occurrences=63, proof=false, nodes=10904 → 9557
+shared2: SProd.sprod
+shared3: occurrences=111, proof=false, nodes=9557 → 8244
+shared3: HAdd.hAdd
+shared4: occurrences=15, proof=false, nodes=8244 → 7043
+shared4: (Multiset.filter (fun a_1 => (a_1, a).1 = (a_1, a).2) A).card
+shared5: occurrences=24, proof=false, nodes=7043 → 6102
+shared5: HAdd.hAdd
+shared6: occurrences=49, proof=false, nodes=6102 → 5245
+shared6: Multiset.count a
+shared7: occurrences=10, proof=false, nodes=5245 → 4420
+shared7: (Multiset.filter (fun a_1 => (a, a_1).1 = (a, a_1).2) (a ::ₘ B)).card
+shared8: occurrences=25, proof=false, nodes=4420 → 3901
+shared8: Multiset.map (fun a_1 => (a_1, a)) A
+shared9: occurrences=23, proof=false, nodes=3901 → 3382
+shared9: Multiset.map (Prod.mk a) (a ::ₘ B)
+shared10: occurrences=30, proof=false, nodes=3382 → 3213
+shared10: a ::ₘ B
+shared11: occurrences=22, proof=false, nodes=3213 → 3048
+shared11: 1
+SectionsAndComplements.Close.Gu.Order.pairs_cons (all-terms): tree nodes 22026 → 3060; serialized bytes 300065 → 36864

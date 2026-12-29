@@ -1,0 +1,12 @@
+set_option autoImplicit false
+section
+variable (A E Rec Valid K Rbound RHbound S1 S2 S3 S4 SA SB SC : Prop)
+theorem shared : (∀ (_arg0 : (S1 ∧ (S2 ∧ (S3 ∧ (S4 ∧ (A → E → Rec → Valid → (SA ∧ (K → (Rbound ∧ (SB ∧ (RHbound ∧ SC))))))))))), (∀ (_arg1 : A), (∀ (_arg2 : E), (∀ (_arg3 : Rec), (∀ (_arg4 : Valid), (∀ (_arg5 : K), (Rbound ∧ (SB ∧ (RHbound ∧ SC))))))))) := (fun (arg0 : (S1 ∧ (S2 ∧ (S3 ∧ (S4 ∧ (A → E → Rec → Valid → (SA ∧ (K → (Rbound ∧ (SB ∧ (RHbound ∧ SC))))))))))) => (fun (arg1 : A) => (fun (arg2 : E) => (fun (arg3 : Rec) => (fun (arg4 : Valid) => (fun (arg5 : K) => (((fun (p : (SA ∧ (K → (Rbound ∧ (SB ∧ (RHbound ∧ SC)))))) (x0 : K) => p.2 x0) ((((((fun (p : (S4 ∧ (A → E → Rec → Valid → (SA ∧ (K → (Rbound ∧ (SB ∧ (RHbound ∧ SC)))))))) (x0 : A) (x1 : E) (x2 : Rec) (x3 : Valid) => p.2 x0 x1 x2 x3) (And.right (And.right (And.right arg0)))) arg1) arg2) arg3) arg4)) arg5)))))))
+theorem originalL (modelL : (S1 ∧ (S2 ∧ (S3 ∧ (S4 ∧ (A → E → Rec → Valid → (SA ∧ (K → (Rbound ∧ (SB ∧ (RHbound ∧ SC))))))))))) (aL : (A)) (epsL : (E)) (recL : (Rec)) (validL : (Valid)) (fieldL : (K)) : Rbound := ((modelL.2.2.2.2 aL epsL recL validL).2 fieldL).1
+theorem rebuiltL (modelL : (S1 ∧ (S2 ∧ (S3 ∧ (S4 ∧ (A → E → Rec → Valid → (SA ∧ (K → (Rbound ∧ (SB ∧ (RHbound ∧ SC))))))))))) (aL : (A)) (epsL : (E)) (recL : (Rec)) (validL : (Valid)) (fieldL : (K)) : Rbound := (And.left (((((((shared (A := A) (E := E) (Rec := Rec) (Valid := Valid) (K := K) (Rbound := Rbound) (RHbound := RHbound) (S1 := S1) (S2 := S2) (S3 := S3) (S4 := S4) (SA := SA) (SB := SB) (SC := SC)) modelL) aL) epsL) recL) validL) fieldL))
+#print axioms rebuiltL
+theorem originalR (modelR : (S1 ∧ (S2 ∧ (S3 ∧ (S4 ∧ (A → E → Rec → Valid → (SA ∧ (K → (Rbound ∧ (SB ∧ (RHbound ∧ SC))))))))))) (aR : (A)) (epsR : (E)) (recR : (Rec)) (validR : (Valid)) (fieldR : (K)) : RHbound := ((modelR.2.2.2.2 aR epsR recR validR).2 fieldR).2.2.1
+theorem rebuiltR (modelR : (S1 ∧ (S2 ∧ (S3 ∧ (S4 ∧ (A → E → Rec → Valid → (SA ∧ (K → (Rbound ∧ (SB ∧ (RHbound ∧ SC))))))))))) (aR : (A)) (epsR : (E)) (recR : (Rec)) (validR : (Valid)) (fieldR : (K)) : RHbound := (And.left (And.right (And.right (((((((shared (A := A) (E := E) (Rec := Rec) (Valid := Valid) (K := K) (Rbound := Rbound) (RHbound := RHbound) (S1 := S1) (S2 := S2) (S3 := S3) (S4 := S4) (SA := SA) (SB := SB) (SC := SC)) modelR) aR) epsR) recR) validR) fieldR))))
+#print axioms rebuiltR
+#print axioms shared
+end

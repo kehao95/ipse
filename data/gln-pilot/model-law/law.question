@@ -1,0 +1,19 @@
+ipse1 question
+symbol Root T
+symbol R1 T
+symbol R2 T
+symbol R3 T
+symbol A T
+symbol E T
+symbol Rec T
+symbol Valid T
+symbol K T
+symbol Packet T
+symbol Data T
+given tail1 P @Root @R1
+given tail2 P @R1 @R2
+given tail3 P @R2 @R3
+given tail4 P @R3 P @A P @E P @Rec P @Valid @Packet
+given atField P @Packet P @K @Data
+goal P @Root P @A P @E P @Rec P @Valid P @K @Data
+end

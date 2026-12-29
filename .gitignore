@@ -12,3 +12,6 @@
 *.dSYM/
 .DS_Store
 /build-bootstrap.log
+
+# Local checkout of the gln benchmark
+/data/gln/

@@ -1,0 +1,17 @@
+ramanujan_selberg ((MainClauses.ArithmeticGeometry.models.2.2.2.2 a ε rec l).2 F).1
+accept steps=260 nodes=69 module_steps=0 elapsed_us=133
+riemann_hypothesis_standard_and_pairs ((MainClauses.ArithmeticGeometry.models.2.2.2.2 a ε rec l).2 F).2.2.1
+accept steps=292 nodes=73 module_steps=0 elapsed_us=141
+law=1 instances=2 goal P @Root @R2 requires=[Root R1 R2 tail1 tail2] term L @Root A @tail2 A @tail1 #0
+law=2 instances=2 goal P @Root @R3 requires=[Root R1 R2 R3 tail1 tail2 tail3] term L @Root A @tail3 A @tail2 A @tail1 #0
+law=3 instances=2 goal P @Root P @A P @E P @Rec P @Valid P @K @Data requires=[Root R1 R2 R3 A E Rec Valid K Packet Data tail1 tail2 tail3 tail4 atField] term L @Root L @A L @E L @Rec L @Valid L @K A A @atField A A A A A @tail4 A @tail3 A @tail2 A @tail1 #0 #1 #2 #3 #4 #5
+law=4 instances=2 goal P @Root P @A P @E P @Rec P @Valid @Packet requires=[Root R1 R2 R3 A E Rec Valid Packet tail1 tail2 tail3 tail4] term L @Root L @A L @E L @Rec L @Valid A A A A A @tail4 A @tail3 A @tail2 A @tail1 #0 #1 #2 #3 #4
+
+law=3 instances=2 goal P @Root P @A P @E P @Rec P @Valid P @K @Data requires=[Root R1 R2 R3 A E Rec Valid K Packet Data tail1 tail2 tail3 tail4 atField] term L @Root L @A L @E L @Rec L @Valid L @K A A @atField A A A A A @tail4 A @tail3 A @tail2 A @tail1 #0 #1 #2 #3 #4 #5
+
+accept steps=353 nodes=79 module_steps=0 elapsed_us=76
+accept steps=469 nodes=113 module_steps=0 elapsed_us=76
+accept steps=501 nodes=117 module_steps=0 elapsed_us=76
+'rebuiltL' does not depend on any axioms
+'rebuiltR' does not depend on any axioms
+'shared' does not depend on any axioms
