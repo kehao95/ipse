@@ -30,7 +30,7 @@ std::optional<Bundle> seek_argument(const Bundle& f, unsigned depth,
 std::optional<Bundle> apply(const Bundle& f, const Bundle& x);
 // In a common scope, build and check λx. outer (inner x) without an x.
 std::optional<Bundle> compose(const Bundle& outer, const Bundle& inner);
-// Recover the missing input of a rule that can produce this exact goal.
+// Recover the first input along a checked curried route to this exact goal.
 std::optional<Problem> prerequisite(const Bundle& rule, Problem target);
 // dst is the exact receiving scope, typically opened(original_question).
 std::optional<Bundle> transfer(const Bundle& src, const Problem& dst);
