@@ -72,4 +72,4 @@ On three small provable transfer questions, the search solved one with only whol
 
 ## License
 
-[MIT](LICENSE)
+Horos uses the [MIT + No Capture License (MITNC-1.1)](LICENSE). This is a source-available license. Section 2 defines which parties are excluded.

@@ -16,4 +16,4 @@ If you already have precompiled dependencies, set `HOROS_PACKAGES` to the absolu
 2. Keep discovery separate from checking. A saved proof must still work without its search procedure. A timeout cannot establish impossibility.
 3. Keep the original questions fixed when comparing search methods. Explain any changed question fingerprint and report both gains and regressions. Identify which examples were used during development.
 
-Please include the compiler or Lean version and the commands you ran. Contributions are accepted under the [MIT license](LICENSE).
+Please include the compiler or Lean version and the commands you ran. Contributions are accepted under the [MIT + No Capture License (MITNC-1.1)](LICENSE).
