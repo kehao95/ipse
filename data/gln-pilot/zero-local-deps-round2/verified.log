@@ -1,0 +1,2 @@
+Eigenspaces: public_declarations=12 same_types_and_axioms, lines_and_bytes=[(79, 5731), (86, 5955)], affected_proof_nodes=[344899, 118864]
+CentralExtension: public_declarations=10 same_types_and_axioms, lines_and_bytes=[(109, 5018), (109, 4969)], affected_proof_nodes=[8820, 5695]

@@ -1,0 +1,24 @@
+--- a/Results/AllFields/WeilFormLifts/Eigenspaces.lean
++++ b/Results/AllFields/WeilFormLifts/Eigenspaces.lean
+@@ -33,12 +33,19 @@
+   rw [mulVec, dotProduct, Fintype.sum_sigma, Finset.sum_eq_single i (fun l _ ne => Finset.sum_eq_zero fun y _ => by rw [blockDiagonal'_apply_ne _ _ _ ne.symm, zero_mul]) (by simp)]
+   exact Finset.sum_congr rfl fun y _ => by rw [blockDiagonal'_apply_eq]
+ 
++private theorem mem_eig_blocks {d : ι → ℕ} (M : ∀ i, G → Matrix (Fin (d i)) (Fin (d i)) ℂ)
++    (v : (Σ i, Fin (d i)) → ℂ) :
++    v ∈ eig (fun g => blockDiagonal' fun i => M i g) ν ↔
++      ∀ i, (fun b => v ⟨i, b⟩) ∈ eig (M i) ν := by
++  simp only [mem_eig, funext_iff, Sigma.forall, block_mulVec, Pi.smul_apply]
++  exact ⟨fun h i g a => h g i a, fun h g i a => h i g a⟩
++
+ theorem finrank_blocks {d : ι → ℕ} (M : ∀ i, G → Matrix (Fin (d i)) (Fin (d i)) ℂ) :
+     Module.finrank ℂ (eig (fun g => blockDiagonal' fun i => M i g) ν) = ∑ i, Module.finrank ℂ (eig (M i) ν) := by
+   rw [← Module.finrank_pi_fintype]
+   exact LinearEquiv.finrank_eq
+-    { toFun v i := ⟨fun b => v.1 ⟨i, b⟩, mem_eig.2 fun g => funext fun a => (block_mulVec (fun i => M i g) v.1 i a).symm.trans (congrFun (mem_eig.1 v.2 g) ⟨i, a⟩)⟩
+-      invFun w := ⟨fun p => (w p.1).1 p.2, mem_eig.2 fun g => funext fun p => (block_mulVec (fun i => M i g) _ p.1 p.2).trans (congrFun (mem_eig.1 (w p.1).2 g) p.2)⟩
++    { toFun v i := ⟨fun b => v.1 ⟨i, b⟩, (mem_eig_blocks M v.1).1 v.2 i⟩
++      invFun w := ⟨fun p => (w p.1).1 p.2, (mem_eig_blocks M _).2 fun i => (w i).2⟩
+       map_add' _ _ := rfl
+       map_smul' _ _ := rfl
+       left_inv _ := rfl

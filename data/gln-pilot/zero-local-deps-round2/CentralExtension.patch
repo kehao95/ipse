@@ -1,0 +1,35 @@
+--- a/Results/Clauses/AutomorphicForms/TwistedDescent/CentralExtension.lean
++++ b/Results/Clauses/AutomorphicForms/TwistedDescent/CentralExtension.lean
+@@ -43,6 +43,9 @@
+ 
+ attribute [local instance] top grp
+ 
++private theorem mul_pair (p q : Ext c) :
++    p * q = (p.1 * q.1 * c.c p.2 q.2, p.2 * q.2) := rfl
++
+ theorem topGroup [IsTopologicalGroup H] : IsTopologicalGroup (Ext c) where
+   continuous_mul := by
+     change Continuous fun p : (Circle × H) × (Circle × H) => ((p.1.1 * p.2.1 * uncurry c.c (p.1.2, p.2.2), p.1.2 * p.2.2) : Circle × H)
+@@ -62,17 +65,14 @@
+ def incl : Circle →ₜ* Ext c where
+   toFun a := (a, 1)
+   map_one' := rfl
+-  map_mul' a a' := Prod.ext (by
+-    change a * a' = a * a' * c.c 1 1
+-    rw [c.left, mul_one]) (one_mul (1 : H)).symm
++  map_mul' a a' := by
++    simpa only [c.left, mul_one] using (mul_pair c (a, 1) (a', 1)).symm
+   continuous_toFun := (Continuous.prodMk_left (X := Circle) (1 : H) :)
+ 
+ theorem central (p : Ext c) (h : p.2 = 1) : p ∈ Subgroup.center (Ext c) :=
+-  Subgroup.mem_center_iff.2 fun q => Prod.ext (by
+-    change q.1 * p.1 * c.c q.2 p.2 = p.1 * q.1 * c.c p.2 q.2
+-    rw [h, c.left, c.right, mul_comm q.1]) (by
+-    change q.2 * p.2 = p.2 * q.2
+-    rw [h, one_mul, mul_one])
++  Subgroup.mem_center_iff.2 fun q => by
++    simp [mul_pair, h, c.left, c.right, mul_comm]
++    rfl
+ 
+ theorem split (ξ : Ext c →ₜ* Circle) (h : ∀ z, ξ (incl c z) = z) :
+     ∃ b : H → Circle, Continuous b ∧ ∀ x y, c.c x y * b (x * y) = b x * b y := by

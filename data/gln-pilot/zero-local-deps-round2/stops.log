@@ -1,0 +1,15 @@
+stop=steps issued=0 completed=0 workers=1
+attempts=0 interrupted=0 ready=3 running=0 splits=0 pending=0 blocked=0
+question=next candidates=0 items=0
+stop=space issued=0 completed=0 workers=1
+attempts=0 interrupted=0 ready=3 running=0 splits=0 pending=0 blocked=0
+question=next candidates=0 items=0
+stop=time issued=1 completed=1 workers=1
+attempts=1 interrupted=0 ready=3 running=0 splits=0 pending=0 blocked=0
+question=next candidates=0 items=1
+stop=answer issued=8 completed=8 workers=1
+attempts=9 interrupted=0 ready=1 running=0 splits=0 pending=0 blocked=0
+question=next candidates=1 items=5
+stop=idle issued=2 completed=2 workers=1
+attempts=2 interrupted=0 ready=0 running=0 splits=0 pending=0 blocked=0
+question=untreated candidates=0 items=1
