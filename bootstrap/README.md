@@ -32,7 +32,7 @@ sh bootstrap/transfer.sh "$work"
 sh bootstrap/grow.sh "$work" "$net" bootstrap/cases/A.lean
 ```
 
-- [自举](run.sh)在临时目录冻结一份去掉 14 个证明体的源码。12 条由 Horos 求应用树，另 2 条由[观察程序](observe.cpp)找区分见证，再由 [Lean](Observe.lean) 对任意历史证明另一字符不能区分。全部 14 个理论模块重新编译并[检查公理](../theory/Audit.lean)。第二轮关掉两个 C++ 搜索器，用新目录重建并逐字节对照。
+- [自举](run.sh)在临时目录冻结一份去掉 14 个证明体的源码。12 条由 Horos 求应用树，另 2 条由[观察程序](observe.cpp)找区分见证，再由 [Lean](Observe.lean) 对任意历史证明另一字符不能区分。全部理论模块重新编译并[检查公理](../theory/Audit.lean)。第二轮关掉两个 C++ 搜索器，用新目录重建并逐字节对照。
 - 单个 `.horos` 文件足以传递本批证据。完整复验还需要相同的源码、[目标表](targets)和工具链。也能传 `--replay "$work/evidence"` 额外核对逐题文件。只读网络结构可独立执行 `sh build.sh /tmp/horos-view --network-only` 后运行 `/tmp/horos-view/network "$net"`，无需 Lean。
 - [续题](grow.sh)以原网络为前缀，在新的 `branch=...` 目录中生成 `network.horos`。后题可继续从这里出发。前缀用 `-` 表示空网络，可连续给多个受信的 Lean 文件，每题在新进程执行。设置 `HOROS_SNAPSHOT="$branch/network.horos"` 并用同一个前缀与题面再跑，可重放成功的扩展。新题写法见 [A](cases/A.lean)，领域定义由 Lean 导入。请用初次完整自举输出的工作目录作第一个参数。
 

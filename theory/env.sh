@@ -20,3 +20,8 @@ libs=
 for dir in "$packages"/*/.lake/build/lib/lean; do
     if [ -d "$dir" ]; then libs="$libs:$dir"; fi
 done
+
+# Topological order shared by the clean check and both bootstrap passes.
+theory_modules='Discovery History Binding Residual Series
+Frontier Network Table Greedy Cost Fair Schedule Choices Growth
+Projection Observation Capacity Defect Split Relaxation Preparation Withdrawal'

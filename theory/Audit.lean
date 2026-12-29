@@ -4,6 +4,10 @@ import Binding
 import Series
 import Residual
 import Choices
+import Observation
+import Split
+import Relaxation
+import Withdrawal
 import Lean
 
 /-! Check every local declaration, including private helpers, after elaboration.

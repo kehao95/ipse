@@ -13,6 +13,8 @@ srcDir = "theory"
 roots = [
   "Discovery", "History", "Binding", "Residual", "Series", "Frontier",
   "Network", "Table", "Greedy", "Cost", "Fair", "Schedule", "Choices", "Growth",
+  "Projection", "Observation", "Capacity", "Defect", "Split", "Relaxation",
+  "Preparation", "Withdrawal",
 ]
 
 [[lean_lib]]

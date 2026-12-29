@@ -77,7 +77,7 @@ compile() (
         done
     fi
     cp "$work/template/"*.lean .
-    for mod in Discovery History Binding Residual Series Frontier Network Table Greedy Cost Fair Schedule Choices Growth; do
+    for mod in $theory_modules; do
         if [ "$mod" = Series ]; then
             sh "$src/observe.sh" "$dir"
         else
