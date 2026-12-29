@@ -1,0 +1,11 @@
+--- a/Results/AllFields/SatoTate/IntermediateFields.lean
++++ b/Results/AllFields/SatoTate/IntermediateFields.lean
+@@ -67,7 +67,7 @@
+     (s : ∀ y : Γ', y.val ∈ closure S) (r : ∀ u ∈ S, ∃ y : Γ, y.val.val = Y * u.val * X) {a : Γ'} {b : Γ} (e : Y * a.val.val * X = b.val.val) (h : a ∈ connectedComponent 1) : b ∈ connectedComponent 1 := by
+   have d : Topology.IsInducing fun y : Γ => y.val.val := Topology.IsInducing.subtypeVal.comp .subtypeVal
+   have c : Continuous fun u : Matrix.unitaryGroup (Fin n) ℂ => Y * u.val * X := (continuous_const.mul continuous_subtype_val).mul continuous_const
+-  have c' : Continuous fun y : Γ' => Y * y.val.val * X := (continuous_const.mul (continuous_subtype_val.comp continuous_subtype_val)).mul continuous_const
++  have c' : Continuous fun y : Γ' => Y * y.val.val * X := c.comp continuous_subtype_val
+   have l : IsClosed {u : Matrix.unitaryGroup (Fin n) ℂ | ∃ y : Γ, y.val.val = Y * u.val * X} := (isCompact_range d.continuous).isClosed.preimage c
+   have w : Y * (1 : Γ').val.val * X = (1 : Γ).val.val := by simp only [OneMemClass.coe_one, mul_one, o]
+   exact component (a := 1) (a' := a) (b := 1) (b' := b) c' d (fun y => closure_minimal r l (s y)) w e h

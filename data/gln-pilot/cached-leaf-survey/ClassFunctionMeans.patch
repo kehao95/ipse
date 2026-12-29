@@ -1,0 +1,28 @@
+--- a/Results/Clauses/GaloisRepresentations/SatoTateGroups/ClassFunctionMeans.lean
++++ b/Results/Clauses/GaloisRepresentations/SatoTateGroups/ClassFunctionMeans.lean
+@@ -37,18 +37,20 @@
+   have := right ν
+   have hf := f.continuous
+   have a : Continuous fun p : C × K => w (f p.1 * p.2) := h.comp ((hf.comp continuous_fst).mul continuous_snd)
+-  obtain ⟨P, e⟩ : ∃ P : K → ℝ, ∀ y, P y = ∫ c, w (f c * y) ∂ν := ⟨_, fun _ => rfl⟩
+-  have hP : Continuous P := (funext e).symm ▸ cont ν (f := fun y c => w (f c * y)) (a.comp continuous_swap)
++  let P (y : K) := ∫ c, w (f c * y) ∂ν
++  have hP : Continuous P := cont ν (f := fun y c => w (f c * y)) (a.comp continuous_swap)
+   have inv (c y) : P (f c * y) = P y := by
+-    rw [e, e, ← integral_mul_right_eq_self (fun c' => w (f c' * y)) c]
++    dsimp only [P]
++    rw [← integral_mul_right_eq_self (fun c' => w (f c' * y)) c]
+     simp only [map_mul, mul_assoc]
+   have swap {u : K → ℝ} (hu : Continuous u) : ∫ c, ∫ y, w (f c * y) * u y ∂μ ∂ν = ∫ y, P y * u y ∂μ := by
+     rw [integral_integral_swap_of_hasCompactSupport (f := fun c y => w (f c * y) * u y) (a.mul (hu.comp continuous_snd)) (.of_compactSpace _)]
+-    simp only [integral_mul_const, e]
++    simp only [integral_mul_const, P]
+   have left (c) : ∫ y, w (f c * y) * P y ∂μ = ∫ y, P y * w y ∂μ := by
+     rw [← integral_mul_left_eq_self (fun y => P y * w y) (f c)]
+     simp only [inv, mul_comm]
+-  simp only [← e, sq]
++  change _ = ∫ y, P y ^ 2 ∂μ
++  simp only [sq]
+   rw [swap h, ← swap hP]
+   simp only [left, integral_const, probReal_univ, one_smul]
+ 

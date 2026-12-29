@@ -1,0 +1,29 @@
+--- a/Reciprocity/RegularWeight/GaloisRepresentations/SymmetricPowerProducts/InducedCosetCombinatorics.lean
++++ b/Reciprocity/RegularWeight/GaloisRepresentations/SymmetricPowerProducts/InducedCosetCombinatorics.lean
+@@ -28,8 +28,8 @@
+ variable {GL GM : Subgroup Γ} {σ : I → Γ} {c : Γ}
+ 
+ theorem act_spec (h : Ctx GL GM σ c) {x : Γ} (hx : x ∈ GL) (i : I) : (σ (act GM σ x i))⁻¹ * x * σ i ∈ GM := by
+-  obtain ⟨j, hj, -⟩ := h.uniq _ (GL.mul_mem hx (h.mem i))
+-  exact pick_spec (P := fun j => (σ j)⁻¹ * x * σ i ∈ GM) i ⟨j, by rw [mul_assoc]; exact hj⟩
++  refine pick_spec (P := fun j => (σ j)⁻¹ * x * σ i ∈ GM) i ?_
++  simpa only [mul_assoc] using (h.uniq _ (GL.mul_mem hx (h.mem i))).exists
+ 
+ theorem act_eq (h : Ctx GL GM σ c) {x : Γ} (hx : x ∈ GL) {i j : I} (hj : (σ j)⁻¹ * x * σ i ∈ GM) :
+     act GM σ x i = j := by
+@@ -43,12 +43,10 @@
+   simpa [mul_assoc] using this
+ 
+ theorem act_inv' (h : Ctx GL GM σ c) {x : Γ} (hx : x ∈ GL) (i : I) : act GM σ x⁻¹ (act GM σ x i) = i := by
+-  have := act_inv h (GL.inv_mem hx) i
+-  rwa [inv_inv] at this
++  simpa only [inv_inv] using act_inv h (GL.inv_mem hx) i
+ 
+-theorem tau_spec (h : Ctx GL GM σ c) (i : I) : (σ (tau GM σ c i))⁻¹ * (c * σ i * c) ∈ GM := by
+-  obtain ⟨j, hj, -⟩ := h.uniq _ (h.cL _ (h.mem i))
+-  exact pick_spec (P := fun j => (σ j)⁻¹ * (c * σ i * c) ∈ GM) i ⟨j, hj⟩
++theorem tau_spec (h : Ctx GL GM σ c) (i : I) : (σ (tau GM σ c i))⁻¹ * (c * σ i * c) ∈ GM :=
++  pick_spec i (h.uniq _ (h.cL _ (h.mem i))).exists
+ 
+ theorem tau_eq (h : Ctx GL GM σ c) {i j : I} (hj : (σ j)⁻¹ * (c * σ i * c) ∈ GM) : tau GM σ c i = j :=
+   (h.uniq _ (h.cL _ (h.mem i))).unique (tau_spec h i) hj

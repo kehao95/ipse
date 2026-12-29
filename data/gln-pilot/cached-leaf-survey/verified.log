@@ -1,0 +1,53 @@
+baseline=9924a353b78b2920c20fdf585ae0e302d6206451
+IntermediateFields original declarations=23 lines=75 bytes=6035 nodes=463047
+IntermediateFields continuity declarations=23 lines=75 bytes=5968 nodes=406993
+ClassFunctionMeans original declarations=6 lines=104 bytes=7392 nodes=142646
+ClassFunctionMeans mean declarations=6 lines=106 bytes=7352 nodes=135639
+InducedCosetCombinatorics.lean:22:19: warning: `dif_pos` has been deprecated: Use `dite_eq_left` instead
+InducedCosetCombinatorics.lean:63:88: warning: This simp argument is unused:
+  inv_mul_cancel_left
+
+Hint: Omit it from the simp argument list.
+  [apply] simp only [mul_inv_rev, inv_inv, mul_assoc, c_inv h, c_cancel h, mul_inv_cancel_left]
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+InducedCosetCombinatorics.lean:69:67: warning: This simp argument is unused:
+  mul_inv_cancel_left
+
+Hint: Omit it from the simp argument list.
+  [apply] simp only [mul_inv_rev, inv_inv, mul_assoc, c_inv h, c_cancel h, inv_mul_cancel_left]
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+InducedCosetCombinatorics.lean:69:88: warning: This simp argument is unused:
+  inv_mul_cancel_left
+
+Hint: Omit it from the simp argument list.
+  [apply] simp only [mul_inv_rev, inv_inv, mul_assoc, c_inv h, c_cancel h, mul_inv_cancel_left]
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+InducedCosetCombinatorics original declarations=26 lines=82 bytes=3677 nodes=8089
+InducedCosetCombinatorics.lean:22:19: warning: `dif_pos` has been deprecated: Use `dite_eq_left` instead
+InducedCosetCombinatorics.lean:61:88: warning: This simp argument is unused:
+  inv_mul_cancel_left
+
+Hint: Omit it from the simp argument list.
+  [apply] simp only [mul_inv_rev, inv_inv, mul_assoc, c_inv h, c_cancel h, mul_inv_cancel_left]
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+InducedCosetCombinatorics.lean:67:67: warning: This simp argument is unused:
+  mul_inv_cancel_left
+
+Hint: Omit it from the simp argument list.
+  [apply] simp only [mul_inv_rev, inv_inv, mul_assoc, c_inv h, c_cancel h, inv_mul_cancel_left]
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+InducedCosetCombinatorics.lean:67:88: warning: This simp argument is unused:
+  inv_mul_cancel_left
+
+Hint: Omit it from the simp argument list.
+  [apply] simp only [mul_inv_rev, inv_inv, mul_assoc, c_inv h, c_cancel h, mul_inv_cancel_left]
+
+Note: This linter can be disabled with `set_option linter.unusedSimpArgs false`
+InducedCosetCombinatorics existing_witness declarations=26 lines=80 bytes=3561 nodes=4563
+ConicRing original declarations=6 lines=74 bytes=3981 nodes=2349940
+ConicRing normal_forms declarations=6 lines=75 bytes=4043 nodes=1036502

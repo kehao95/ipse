@@ -1,0 +1,147 @@
+{
+  "IntermediateFields": {
+    "path": "Results/AllFields/SatoTate/IntermediateFields.lean",
+    "proof_group": [
+      "groups",
+      "conjugate",
+      "conj_apply",
+      "conj_inv"
+    ],
+    "selected": "continuity",
+    "variants": {
+      "conjugation": {
+        "status": "interface_changed",
+        "declarations": 24,
+        "lines": 87,
+        "bytes": 6087,
+        "proof_nodes": 679486
+      },
+      "continuity": {
+        "status": "verified",
+        "declarations": 23,
+        "lines": 75,
+        "bytes": 5968,
+        "proof_nodes": 406993
+      },
+      "inverse": {
+        "status": "interface_changed",
+        "declarations": 24,
+        "lines": 85,
+        "bytes": 6150,
+        "proof_nodes": 340297
+      },
+      "original": {
+        "status": "verified",
+        "declarations": 23,
+        "lines": 75,
+        "bytes": 6035,
+        "proof_nodes": 463047
+      }
+    }
+  },
+  "ClassFunctionMeans": {
+    "path": "Results/Clauses/GaloisRepresentations/SatoTateGroups/ClassFunctionMeans.lean",
+    "proof_group": [
+      "square",
+      "onto"
+    ],
+    "selected": "mean",
+    "variants": {
+      "mean": {
+        "status": "verified",
+        "declarations": 6,
+        "lines": 106,
+        "bytes": 7352,
+        "proof_nodes": 135639
+      },
+      "original": {
+        "status": "verified",
+        "declarations": 6,
+        "lines": 104,
+        "bytes": 7392,
+        "proof_nodes": 142646
+      },
+      "translated": {
+        "status": "verified",
+        "declarations": 6,
+        "lines": 107,
+        "bytes": 7369,
+        "proof_nodes": 135580
+      }
+    }
+  },
+  "InducedCosetCombinatorics": {
+    "path": "Reciprocity/RegularWeight/GaloisRepresentations/SymmetricPowerProducts/InducedCosetCombinatorics.lean",
+    "proof_group": [
+      "act_spec",
+      "act_eq",
+      "tau_spec",
+      "tau_eq",
+      "pick_coset",
+      "pick_unique"
+    ],
+    "selected": "existing_witness",
+    "variants": {
+      "existing_witness": {
+        "status": "verified",
+        "declarations": 26,
+        "lines": 80,
+        "bytes": 3561,
+        "proof_nodes": 4563
+      },
+      "original": {
+        "status": "verified",
+        "declarations": 26,
+        "lines": 82,
+        "bytes": 3677,
+        "proof_nodes": 8089
+      },
+      "shared_coset": {
+        "status": "verified",
+        "declarations": 26,
+        "lines": 86,
+        "bytes": 3799,
+        "proof_nodes": 11365
+      },
+      "unique_choice": {
+        "status": "verified",
+        "declarations": 26,
+        "lines": 82,
+        "bytes": 3678,
+        "proof_nodes": 4639
+      }
+    }
+  },
+  "ConicRing": {
+    "path": "Results/AllFields/NormalCone/ConicRing.lean",
+    "proof_group": [
+      "rel",
+      "regular",
+      "clears"
+    ],
+    "selected": "normal_forms",
+    "variants": {
+      "cancel": {
+        "status": "verified",
+        "declarations": 6,
+        "lines": 74,
+        "bytes": 3995,
+        "proof_nodes": 2024046
+      },
+      "normal_forms": {
+        "status": "verified",
+        "declarations": 6,
+        "lines": 75,
+        "bytes": 4043,
+        "proof_nodes": 1036502
+      },
+      "original": {
+        "status": "verified",
+        "declarations": 6,
+        "lines": 74,
+        "bytes": 3981,
+        "proof_nodes": 2349940
+      }
+    }
+  }
+}

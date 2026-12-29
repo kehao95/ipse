@@ -1,0 +1,27 @@
+--- a/Results/AllFields/NormalCone/ConicRing.lean
++++ b/Results/AllFields/NormalCone/ConicRing.lean
+@@ -34,7 +34,7 @@
+     · have := (C_dvd_iff_dvd_coeff _ _).1 h 0
+       simp [hP, X_dvd_iff, hu] at this
+     · rw [AdjoinRoot.mk_eq_zero]
+-      exact ⟨g', mul_left_cancel₀ hp.ne_zero (by rw [hg]; ring)⟩
++      exact ⟨g', mul_left_cancel₀ hp.ne_zero (hg.trans (mul_left_comm _ _ _))⟩
+ 
+ theorem clears (hP : P = C X * X - C (C u)) (r : AdjoinRoot P) : ∃ (n : ℕ) (b : A[X]), AdjoinRoot.of P X ^ n * r = AdjoinRoot.of P b := by
+   induction r using AdjoinRoot.induction_on with
+@@ -45,11 +45,12 @@
+       obtain ⟨k, c, hc⟩ := hq
+       refine ⟨n + k, X ^ k * b + X ^ n * c, ?_⟩
+       rw [map_add, map_add, map_mul, map_mul, map_pow, map_pow, ← hb, ← hc]
+-      ring
++      simp only [pow_add, mul_add]
++      ac_rfl
+     | monomial n a =>
+       refine ⟨n, a * C u ^ n, ?_⟩
+-      rw [← C_mul_X_pow_eq_monomial, map_mul, map_mul, map_pow, map_pow, AdjoinRoot.mk_C, AdjoinRoot.mk_X, ← rel hP]
+-      ring
++      rw [← C_mul_X_pow_eq_monomial, map_mul, map_mul, map_pow, map_pow, AdjoinRoot.mk_C, AdjoinRoot.mk_X, ← rel hP, mul_pow]
++      ac_rfl
+ 
+ theorem domain [IsDomain A] (hP : P = C X * X - C (C u)) (hu : u ≠ 0) : IsDomain (AdjoinRoot P) := by
+   have hi := IsFractionRing.injective A[X] (FractionRing A[X])
