@@ -1,0 +1,14 @@
+rank	packaging	proof	status	source_lines	source_bytes	nodes	proof_bytes	elapsed_ms
+0	upstream	original	checked	79	5731	344899	5211269	2008
+1	curry-inline	forall-comm	checked	84	5826	53273	855864	2255
+2	curry-inline	coordinate-calc	checked	91	5997	52807	849214	2256
+3	named-predicates	forall-comm	checked	85	5887	52524	845353	2271
+4	curry-inline	coordinate-explicit	checked	88	5999	53023	852606	2286
+5	named-predicates	coordinate-calc	checked	92	6058	52058	838703	2270
+6	named-linear-equivalence	forall-comm	checked	86	5927	55240	886900	2260
+7	named-predicates	coordinate-explicit	checked	89	6060	52274	842095	2259
+8	named-linear-equivalence	coordinate-calc	checked	93	6098	54774	880250	2256
+9	eta-curry	forall-comm	checked	84	5835	53321	856490	2259
+10	named-linear-equivalence	coordinate-explicit	checked	90	6100	54990	883642	2288
+11	eta-curry	coordinate-calc	checked	91	6006	52855	849840	2299
+12	eta-curry	coordinate-explicit	checked	88	6008	53071	853232	2273

@@ -1,0 +1,25 @@
+--- a/Results/AllFields/WeilFormLifts/Eigenspaces.lean
++++ b/Results/AllFields/WeilFormLifts/Eigenspaces.lean
+@@ -38,18 +38,16 @@
+     v ∈ eig (fun g => blockDiagonal' fun i => M i g) ν ↔
+       ∀ i, (fun b => v ⟨i, b⟩) ∈ eig (M i) ν := by
+   simp only [mem_eig, funext_iff, Sigma.forall, block_mulVec, Pi.smul_apply]
+-  exact ⟨fun h i g a => h g i a, fun h g i a => h i g a⟩
++  exact forall_comm
+ 
+ theorem finrank_blocks {d : ι → ℕ} (M : ∀ i, G → Matrix (Fin (d i)) (Fin (d i)) ℂ) :
+     Module.finrank ℂ (eig (fun g => blockDiagonal' fun i => M i g) ν) = ∑ i, Module.finrank ℂ (eig (M i) ν) := by
+   rw [← Module.finrank_pi_fintype]
+   exact LinearEquiv.finrank_eq
+-    { toFun v i := ⟨fun b => v.1 ⟨i, b⟩, (mem_eig_blocks M v.1).1 v.2 i⟩
+-      invFun w := ⟨fun p => (w p.1).1 p.2, (mem_eig_blocks M _).2 fun i => (w i).2⟩
++    { __ := ((Equiv.piCurry (fun i (_ : Fin (d i)) => ℂ)).subtypeEquiv
++        (mem_eig_blocks M)).trans Equiv.subtypePiEquivPi
+       map_add' _ _ := rfl
+-      map_smul' _ _ := rfl
+-      left_inv _ := rfl
+-      right_inv _ := rfl }
++      map_smul' _ _ := rfl }
+ 
+ theorem eig_smul (c l : G → ℂ) : eig (fun g => exp (c g) • A g) (fun g => exp (l g)) = eig A fun g => exp (l g - c g) := Submodule.ext fun v => by
+   rw [mem_eig, mem_eig]
