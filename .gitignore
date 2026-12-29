@@ -1,0 +1,14 @@
+# Local builds and Lean caches
+/.lake/
+/build/
+/out/
+*.o
+*.olean
+*.olean.*
+*.ilean
+*.ir
+*.ir.sig
+*.trace
+*.dSYM/
+.DS_Store
+/build-bootstrap.log

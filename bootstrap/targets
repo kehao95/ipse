@@ -1,0 +1,12 @@
+Discovery Exact.comp
+Discovery Offers.sound Offers.rec Refinement.sound
+Discovery Offers.mono Offers.rec Offers.apply Offers.both Offers.unit
+Discovery shortcut Offers.apply
+History refineTask_exact Prod.ext
+History refineAt_preserves Prod.ext Same.step
+Binding forced
+Binding joint
+Residual unique funext le_antisymm
+Network tree_mono Tree.rec Tree.leaf Tree.join
+Network reachable_mono
+Network Tree.sound Tree.rec

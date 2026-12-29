@@ -1,0 +1,22 @@
+shared-design 0 used local 2
+shared-mixed-design 1 expected (MeetsB d0), got (MeetsB d1)
+shared-open-obligation 1 expected Target, got (Pi
+shared-conditional 0 used local 1
+shared-added-axiom 1 definition newEvidence: cannot add a primitive
+continuous-evolution 0 used definition outerDifferencePSD
+continuous-added-bound 1 definition assertMatrixBound: cannot add a primitive
+finite-state-evolution 0 used assumption pathInduction
+finite-state-single-path 1 got (Pi State (Pi ((AllowedEdge
+representation-evolution 0 used definition quadraticUpperZero
+representation-retains-upper-one 0 used definition affineUpperOne
+representation-tightens-upper-zero 0 used definition quadraticUpperZero
+representation-affine-family 0 used definition affineFamilyAttainsB
+representation-upper-one-unattained 1 expected (RealProof ((realEqual (scoreSquare realZero)) realOne))
+representation-mixed-candidates 1 expected (Pi Real (Pi (RealProof (memberB
+observation-bits 0 used definition HorosGap
+observation-square 0 used definition HorosGap
+observation-square-upper 0 used assumption AbsBound
+observation-signed 1 definition SignedCollision.value.arg: expected ((EqSign
+observation-split-predictor 1 definition SplitPrediction.value: expected (Pi
+observation-signed-recovery 0 used definition SignedRecoveryExact
+observation-split-recovery 0 used definition SplitRecoveryExact
