@@ -1,7 +1,6 @@
 #include "theory.hpp"
 #include "search.hpp"
 #include "terms.hpp"
-#include "explore/distill.hpp"
 
 #include <filesystem>
 #include <iostream>
@@ -20,21 +19,6 @@ bool installed(Store& db) {
     if (!tables.empty() && tables.size()!=3)
         throw std::runtime_error("incomplete theory tables");
     return !tables.empty();
-}
-
-// This extension is created only on explicit distillation. A case retains
-// the entire source, even when the library uses only two of its rules.
-void install(Store& db) {
-    if (installed(db)) return;
-    db.exec(R"sql(
-CREATE TABLE laws(
- id INTEGER PRIMARY KEY, bundle TEXT UNIQUE NOT NULL);
-CREATE TABLE evidence(
- id INTEGER PRIMARY KEY, original TEXT UNIQUE NOT NULL);
-CREATE TABLE instances(
- law INTEGER NOT NULL REFERENCES laws, source INTEGER NOT NULL REFERENCES evidence,
- site INTEGER NOT NULL CHECK(site>=0), rebuilt TEXT NOT NULL, PRIMARY KEY(law,source));
-)sql");
 }
 
 void describe(const string& id, const Bundle& b, size_t count) {
@@ -75,6 +59,43 @@ void write_case(const std::filesystem::path& dir,const string& name,const Bundle
 }
 } // namespace
 
+void prepare_theory(Store& db) {
+    if (installed(db)) return;
+    db.exec(R"sql(
+CREATE TABLE laws(
+ id INTEGER PRIMARY KEY, bundle TEXT UNIQUE NOT NULL);
+CREATE TABLE evidence(
+ id INTEGER PRIMARY KEY, original TEXT UNIQUE NOT NULL);
+CREATE TABLE instances(
+ law INTEGER NOT NULL REFERENCES laws, source INTEGER NOT NULL REFERENCES evidence,
+ site INTEGER NOT NULL CHECK(site>=0), rebuilt TEXT NOT NULL, PRIMARY KEY(law,source));
+)sql");
+}
+
+// Persist checked discoveries together with the exact sites needed for
+// replay. A law is identified by its full ordered signature and proof.
+// This operation grants no authority to any receiving question.
+vector<string> publish_laws(Store& db,const vector<Bundle>& inputs,
+                            const vector<distillation::Law>& laws) {
+    vector<string> ids;
+    for (const auto& law:laws) {
+        if (law.instances.size()<2) throw std::runtime_error("missing law instances");
+        const auto encoded=encode(law.rule);
+        db.exec("INSERT INTO laws(bundle) VALUES(?) ON CONFLICT(bundle) DO NOTHING",{encoded});
+        const auto id=db.rows("SELECT id FROM laws WHERE bundle=?",{encoded}).at(0).at(0);
+        ids.push_back(id);
+        for (const auto& occurrence:law.instances) {
+            const auto raw=encode(inputs.at(occurrence.source));
+            db.exec("INSERT INTO evidence(original) VALUES(?) ON CONFLICT(original) DO NOTHING",{raw});
+            db.exec("INSERT INTO instances(law,source,site,rebuilt) "
+                    "VALUES(?,(SELECT id FROM evidence WHERE original=?),?,?) "
+                    "ON CONFLICT(law,source) DO NOTHING",
+                    {id,raw,std::to_string(occurrence.site),encode(occurrence.rebuilt)});
+        }
+    }
+    return ids;
+}
+
 int distill(Store& db,const vector<string>& args) {
     vector<Bundle> originals;
     if (!args.empty() && args.front()=="--files") {
@@ -101,20 +122,8 @@ int distill(Store& db,const vector<string>& args) {
     }
     vector<string> ids;
     db.transaction([&] {
-        install(db);
-        for (const auto& law:laws) {
-            const auto encoded=encode(law.rule);
-            db.exec("INSERT INTO laws(bundle) VALUES(?) ON CONFLICT DO NOTHING",{encoded});
-            auto id=db.rows("SELECT id FROM laws WHERE bundle=?",{encoded}).at(0).at(0);
-            ids.push_back(id);
-            for (const auto& occurrence:law.instances) {
-                const auto raw=encode(originals.at(occurrence.source));
-                db.exec("INSERT INTO evidence(original) VALUES(?) ON CONFLICT DO NOTHING",{raw});
-                db.exec("INSERT INTO instances(law,source,site,rebuilt) "
-                        "VALUES(?,(SELECT id FROM evidence WHERE original=?),?,?) ON CONFLICT DO NOTHING",
-                        {id,raw,std::to_string(occurrence.site),encode(occurrence.rebuilt)});
-            }
-        }
+        prepare_theory(db);
+        ids=publish_laws(db,originals,laws);
     });
     for (size_t i=0;i<laws.size();++i)
         describe(ids[i],laws[i].rule,laws[i].instances.size());
@@ -160,18 +169,17 @@ int theory(Store& db,const string& id,const string& directory) {
     return 0;
 }
 
-Bundle import_law(Store& db,const string& id,const Problem& q) {
+std::optional<Bundle> try_import_law(Store& db,const string& id,const Problem& q) {
     auto law=read_law(db,id);
     replay(db,id,law);
-    auto result=transfer(law,opened(q));
-    if (!result) throw std::runtime_error("missing or changed law prerequisites");
-    return std::move(*result);
+    return transfer(law,opened(q));
 }
 
 void use(Store& db,const string& id,const string& owner) {
     auto row=db.rows("SELECT question FROM questions WHERE name=?",{owner});
     if (row.size()!=1) throw std::runtime_error("unknown destination");
-    import_law(db,id,record::parse_question(row[0][0]));
+    if (!try_import_law(db,id,record::parse_question(row[0][0])))
+        throw std::runtime_error("missing or changed law prerequisites");
     const auto payload=id+" "+owner;
     bool queued=db.enqueue("law "+payload,"law",payload,true);
     std::cout<<(queued?"queued":"already requested")<<" law="<<id<<" question="<<owner<<'\n';

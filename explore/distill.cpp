@@ -147,7 +147,7 @@ std::vector<Law> discover(const std::vector<record::Bundle>& inputs) {
     Cost cost;
     std::vector<Source> sources;
     std::set<std::string> distinct;
-    std::map<std::string,Bundle> rules;
+    std::set<std::string> rules;
     for (size_t i=0;i<inputs.size();++i) {
         std::string key;
         auto flat=flatten(inputs[i],cost,key);
@@ -159,7 +159,7 @@ std::vector<Law> discover(const std::vector<record::Bundle>& inputs) {
         const auto& s=sources[i];
         auto remember=[&](const Decl& decl) {
             if (auto rule=close_rule(s.flat.problem,decl,cost))
-                rules.emplace(encode(*rule),*rule);
+                rules.insert(encode(*rule));
         };
         // Include the same single-proof abstractions used by the live explorer.
         for (const auto& candidate:propose(s.flat,s.library,s.all,cost).candidates)
@@ -177,12 +177,17 @@ std::vector<Law> discover(const std::vector<record::Bundle>& inputs) {
         }
     }
     std::vector<Law> out;
-    for (const auto& entry:rules) {
-        Law law{entry.second,{}};
+    // Use exactly the binders that later replay will see. Check the record
+    // limits while discovery can still report an interruption, before a
+    // worker hands the discoveries to the commit transaction.
+    for (const auto& encoded:rules) {
+        Law law{record::parse_bundle(encoded),{}};
         for (const auto& s:sources)
             if (auto rebuilt=instance(s,law.rule,cost))
                 law.instances.push_back(std::move(*rebuilt));
-        if (law.instances.size()>=2) out.push_back(std::move(law));
+        if (law.instances.size()<2) continue;
+        for (const auto& item:law.instances) (void)encode(item.rebuilt);
+        out.push_back(std::move(law));
     }
     return out;
 }

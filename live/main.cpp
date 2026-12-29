@@ -19,7 +19,7 @@ int usage() {
         "ipse-live theory DB [ID [NEW_DIRECTORY]] | use DB ID DEST\n"
         "ipse-live link DB SOURCE DEST [instances|after-root|live] | refine DB NAME\n"
         "ipse-live withdraw DB OLD NEW GIVEN,...\n"
-        "ipse-live run DB [--compose] [--steps N] [--workers N] [--ms N] [--bytes N] [--until NAME]\n"
+        "ipse-live run DB [--distill] [--compose] [--steps N] [--workers N] [--ms N] [--bytes N] [--until NAME]\n"
         "ipse-live proof DB NAME QUESTION PROOF [--avoid a,b]\n"
         "ipse-live show DB [--trace] | backup DB DEST\n"
         "ipse-live lean-put DB SOURCE FILE | lean-read DB AFTER EXCLUDE\n"
@@ -105,6 +105,7 @@ int invoke(int n, char** a) {
         Budget b;
         for (int i=3;i<n;++i) {
             const string flag=a[i];
+            if (flag=="--distill") { b.distill=true; continue; }
             if (flag=="--compose") { b.compose=true; continue; }
             if (i+1>=n) return usage();
             if (flag == "--steps") b.steps=number(a[i+1]);

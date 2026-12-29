@@ -141,6 +141,7 @@ void task(Store& db,const string& op,const string& args,bool urgent=false) {
 }
 
 constexpr auto composition = "compose.v1";
+constexpr auto online = "distill.v1";
 
 // Activation has its own sequence: an old sleeping item may be the last
 // party to arrive. At that moment it must see *all* prior active items.
@@ -254,9 +255,55 @@ void organize(Store& db,const string& owner,const string& id,const Proposal& p) 
     activate(db,id);
 }
 
+// Each receiving question can compare its own derivations and those
+// explicitly shared with it. Source-specific inputs need not transfer:
+// only the resulting closed rule can be used in the receiving context.
+void receive(Store& db,const string& target,const string& id) {
+    db.exec("INSERT INTO inbox(target,item) VALUES(?,?) ON CONFLICT(target,item) DO NOTHING",
+            {target,id});
+    const auto seq=first(db,"SELECT seq FROM inbox WHERE target=? AND item=?",{target,id})[0];
+    task(db,"compare",seq+" 0");
+}
+
+void route(Store& db,const string& owner,const string& id) {
+    receive(db,owner,id);
+    for (const auto& r:db.rows("SELECT dst FROM links WHERE src=? AND enabled=1 "
+                               "AND policy!='instances' ORDER BY dst",{owner}))
+        receive(db,r[0],id);
+}
+
+void compare_page(Store& db,const string& seq,const string& cursor) {
+    const auto to=first(db,"SELECT target,item FROM inbox WHERE seq=?",{seq});
+    auto pairs=db.rows("SELECT seq,item FROM inbox WHERE target=? AND seq>? AND seq<? "
+                       "ORDER BY seq LIMIT "+to_string(page),{to[0],cursor,seq});
+    for (const auto& r:pairs)
+        task(db,"distill",to[0]+" "+r[1]+" "+to[1]);
+    if (pairs.size()==page) task(db,"compare",seq+" "+pairs.back()[0]);
+}
+
+void enable_online(Store& db) {
+    db.enable_pass(online,[&]{
+        prepare_theory(db);
+        db.exec(R"sql(
+CREATE TABLE inbox(
+ seq INTEGER PRIMARY KEY, target TEXT NOT NULL REFERENCES questions,
+ item INTEGER NOT NULL REFERENCES items, UNIQUE(target,item));
+CREATE TABLE discoveries(
+ job INTEGER NOT NULL REFERENCES jobs, law INTEGER NOT NULL REFERENCES laws,
+ PRIMARY KEY(job,law));
+)sql");
+        for (const auto& row:db.rows("SELECT id,owner FROM items WHERE EXISTS "
+                "(SELECT 1 FROM uses WHERE item=items.id AND operation IN ('apply','compose','seek')) "
+                "ORDER BY id"))
+            route(db,row[1],row[0]);
+    });
+}
+
 void share(Store& db,const string& owner,const string& dst,const string& policy,
            const string& id,const string& op) {
     if (policy=="instances" && (op=="extract" || op=="compose")) return;
+    if (op!="extract" && policy!="instances" && db.pass_enabled(online))
+        receive(db,dst,id);
     task(db,"import",id+" "+dst,true);
     if (op=="apply" && policy!="instances") task(db,"extract",id+" "+owner);
 }
@@ -294,9 +341,15 @@ void publish(Store& db,const string& owner,const Proposal& p,const Job& job,
     // locally; an exported abstraction can later become a local argument.
     if (job.kind!="extract" && (previous.empty() ||
         db.rows("SELECT 1 FROM uses WHERE item=? AND operation!='extract' LIMIT 1",{id}).empty())) {
+        // An extraction kept for export only can later become a real local
+        // input. Use its activation cause for wake/seek; uses retains both.
+        if (!previous.empty())
+            db.exec("UPDATE items SET origin=?,left_id=NULLIF(?,''),right_id=NULLIF(?,''),job=? "
+                    "WHERE id=?", {job.kind,left,right,jid,id});
         organize(db,owner,id,p);
     }
     if (job.kind=="apply" || job.kind=="extract" || job.kind=="seek" || job.kind=="compose") {
+        if (job.kind!="extract" && db.pass_enabled(online)) receive(db,owner,id);
         for (const auto& r:db.rows("SELECT dst,policy FROM links WHERE src=? AND enabled=1", {owner}))
             share(db,owner,r[0],r[1],id,job.kind);
     }
@@ -375,6 +428,19 @@ Commit compute(Store& db,const Job& job) {
         for (const auto& r:rows) share(db,a[0],a[1],policy,r[0],r[1]);
         if (rows.size()==page) task(db,"catchup",a[0]+" "+a[1]+" "+rows.back()[0]+" "+a[3]);
     };
+    if (op=="distill" && a.size()==3) {
+        for (size_t i=1;i<3;++i)
+            first(db,"SELECT seq FROM inbox WHERE target=? AND item=?",{a[0],a[i]});
+        std::vector<Bundle> inputs{item(db,a[1]),item(db,a[2])};
+        auto laws=distillation::discover(inputs);
+        if (laws.empty()) return []{};
+        return [&db,job,a,inputs=std::move(inputs),laws=std::move(laws)]{
+            for (const auto& id:publish_laws(db,inputs,laws)) {
+                db.exec("INSERT INTO discoveries(job,law) VALUES(?,?)",{to_string(job.id),id});
+                task(db,"law",id+" "+a[0],true);
+            }
+        };
+    }
     if (a.size()!=(op=="seek"?3:2)) throw std::runtime_error("malformed work record");
     if (op=="wake") return [&db,a]{
         auto waits=db.rows("SELECT seq,item FROM active WHERE owner=(SELECT owner FROM active WHERE seq=?) "
@@ -383,6 +449,7 @@ Commit compute(Store& db,const Job& job) {
         for (const auto& r:waits) task(db,"seek",r[1]+" 1 "+a[0],true);
         if (waits.size()==page) task(db,"wake",a[0]+" "+waits.back()[0]);
     };
+    if (op=="compare") return [&db,a]{ compare_page(db,a[0],a[1]); };
     if (op=="rules") return [&db,a]{ rules(db,a[0],a[1]); };
     if (op=="scan") return [&db,a]{ scan(db,a[0],a[1]); };
     if (op=="distinguish") {
@@ -397,7 +464,9 @@ Commit compute(Store& db,const Job& job) {
     }
     if (op=="law") {
         auto q=question(db,a[1]);
-        auto p=inspect(import_law(db,a[0],q),q);
+        auto candidate=try_import_law(db,a[0],q);
+        if (!candidate) return []{};
+        auto p=inspect(*candidate,q);
         return [&db,job,a,p=std::move(p)] { publish(db,a[1],p,job,"",""); };
     }
     auto owner=first(db,"SELECT owner FROM items WHERE id=?", {a[0]})[0];
@@ -524,6 +593,7 @@ void withdraw(Store& db,const string& from,const string& to,const string& givens
                 {to,record::encode(q),join(omit),horn(q)?"1":"0"});
         db.exec("INSERT INTO revisions VALUES(?,?,?)",{to,from,join(cut)});
         db.exec("INSERT INTO links VALUES(?,?,'live',1)",{from,to});
+        if (db.pass_enabled(online)) catchup(db,from,to);
         // Existing and late constructions all go through the same transfer
         // check. No client can grant a new axiom by naming a parent.
         for (const auto& r:db.rows("SELECT id,support FROM items WHERE owner=? ORDER BY id",{from})) {
@@ -560,6 +630,7 @@ int run(Store& db,const Budget& b) {
         for (const auto& row:db.rows("SELECT seq FROM active WHERE need<>'' ORDER BY seq"))
             task(db,"rules",row[0]+" 0");
     });
+    if (b.distill) enable_online(db);
     std::mutex gate;
     std::condition_variable ready;
     std::exception_ptr error;
@@ -645,6 +716,12 @@ void show(Store& db,bool trace) {
                               "(SELECT count(*) FROM items WHERE owner=name) FROM questions ORDER BY name"))
         std::cout<<"question="<<r[0]<<" candidates="<<r[1]<<" items="<<r[2]<<'\n';
     if (db.pass_enabled(composition)) std::cout<<"enabled="<<composition<<'\n';
+    if (db.pass_enabled(online)) {
+        std::cout<<"enabled="<<online<<'\n';
+        if (trace) for (const auto& r:db.rows("SELECT law,job,payload FROM discoveries "
+                "JOIN jobs ON jobs.id=job ORDER BY job,law"))
+            std::cout<<"discovered="<<r[0]<<" job="<<r[1]<<" target_inputs=["<<r[2]<<"]\n";
+    }
     if (!trace) return;
     for (const auto& r:db.rows("SELECT id,payload,state FROM jobs WHERE kind='law' ORDER BY id"))
         std::cout<<"law_job="<<r[0]<<" request=["<<r[1]<<"] state="<<r[2]<<'\n';

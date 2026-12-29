@@ -18,6 +18,30 @@
 
 首次启用时旧规则也会获得配对任务。之后运行无需重复传入开关，`show DB --trace` 可看见 `enabled=compose.v1` 和 `via=compose`。一条 $A\to A$ 可以与自己反复复合，故以预算或指定答案为停止条件。循环本身交不出 $A$ 的实例。
 
+## 在线简并
+
+在已构建的仓库根目录试这组题。左、右两题都缺少 `Pending`，但各自可以得到一个 $C$。接收题没有两题各自的 $X$、$Y$ 和转换规则，不能直接接收这两个 $C$。它可以复用两者共有的 $x\mapsto g(f(x))$。
+
+```sh
+work=$(mktemp -d)
+db="$work/open.ipse"
+p=examples/distill
+build/ipse-live add "$db" left  "$p/open-left.q"
+build/ipse-live add "$db" right "$p/open-right.q"
+build/ipse-live add "$db" next  "$p/next.q" --defer f,g
+build/ipse-live link "$db" left next live
+build/ipse-live link "$db" right next live
+build/ipse-live run "$db" --distill --steps 500 --until next
+build/ipse-live show "$db" --trace
+build/ipse-live theory "$db"
+build/ipse-live proof "$db" next "$p/next.q" "$work/next.proof"
+build/ipse check "$p/next.q" "$work/next.proof"
+```
+
+`--distill` 在该工作区持续启用两两提炼。每题只比较本题推导和明确送往本题的推导。`live` 链接允许立即送达，`after-root` 等源题完成，`instances` 不提供简并来源。导入的副本不会充当一个新的独立来源。批量提炼和在线提炼共用下面的重建检查。
+
+查看 `show --trace` 中的 `discovered` 和 `target_inputs` 可找到引理编号、接收题和两个来源项。只有通过接收题前提检查的引理才会参与当地搜索。沿 `answer` 项的 `left`、`right` 回查 `via=law`，可以区分“发现过”与“这份答案实际用过”。本例有意暂停接收题直接使用 $f,g$，便于观察交接。可单独启用 `--compose` 或同时启用两者。
+
 ## 理论简并
 
 给出两份原证 $g(f(u(a)))$ 和 $g(f(v(b)))$。它们先用不同的方法得到一个 $A$，再沿 $f:A\to B$ 和 $g:B\to C$ 得到 $C$。比较这两棵证明树，可以在出现差异的位置引入参数 $x:A$，得到 $\lambda x.\,g(f(x))$。把 $u(a)$ 和 $v(b)$ 分别代回去，两份推导都要恢复。这让一个只有 $c:A$ 和同一对规则的新问题也能复用这段推导。
