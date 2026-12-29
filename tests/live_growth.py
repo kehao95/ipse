@@ -53,7 +53,8 @@ def replay(db, name, q):
 
 def compose(db):
     add(db, "S", common + ["symbol Never T"], "Never")
-    q = add(db, "D", common + ["given c @A"], "C", "--defer", "f,g")
+    q = add(db, "D", common + ["given c @A", "symbol R T", "given h P @C @R"],
+            "C", "--defer", "f,g")
     run(db)  # old active rules, no A on the source side
     assert not rows(db, "select 1 from answers")
     db = resume(db, "--compose")
@@ -65,6 +66,10 @@ def compose(db):
         join items imp on ans.left_id=imp.id join items src on imp.left_id=src.id
         where a.owner='D' and ans.origin='apply' and imp.origin='import'
           and src.owner='S' and src.origin='compose'""")
+    assert rows(db, """select 1 from uses u
+        join items old on u.first_arg=old.id join items late on u.second_arg=late.id
+        where u.operation='compose' and old.owner='D' and old.origin='seed'
+          and old.need='C' and late.owner='D' and late.origin='import'""")
     replay(db, "D", q)
     assert "issued=0 " in run(db, "--compose")
 
@@ -82,6 +87,75 @@ def paged_cut(db):
     assert "stop=idle " in run(snapshot, "--compose")
     assert rows(snapshot, "select support from items where origin='compose'") == [("A B C f g",)]
     assert not rows(snapshot, "select 1 from answers")
+
+
+def indexed_chain(db):
+    # Compare the ordered seed pairs with exhaustive enumeration. Derived
+    # rules can keep growing, so restrict this comparison to the initial cut.
+    types = [f"T{i}" for i in range(65)]
+    add(db, "chain", [f"symbol {t} T" for t in types] + ["symbol Pending T"] +
+        [f"given r{i} P @{x} @{y}" for i, (x, y) in enumerate(zip(types, types[1:]))],
+        "Pending")
+    run(db)
+    seeds = rows(db, """select a.item,a.need,a.result from active a
+        join items i on a.item=i.id where i.origin='seed' and a.need!=''""")
+    assert len(seeds) == 64
+    expected = {(outer, inner) for outer, need, _ in seeds
+                for inner, _, result in seeds if need == result}
+    assert len(expected) == 63
+    run(db, "--compose", "--steps", "0")
+    for _ in range(50):
+        run(db, "--steps", "8")
+        actual = rows(db, """select f.id,x.id,u.item from jobs j
+            join items f on f.origin='seed'
+            join items x on x.origin='seed' and j.payload=f.id||' '||x.id
+            left join uses u on u.job=j.id where j.kind='compose'""")
+        if len(actual) >= len(expected) and all(item for _, _, item in actual):
+            break
+    assert {(f, x) for f, x, _ in actual} == expected
+    assert all(item for _, _, item in actual)
+
+
+def indexed_pages(db):
+    # A later input alias must match every earlier result. The alias is
+    # deliberately indexed conservatively.
+    decls = [f"symbol A{i} T" for i in range(34)]
+    decls += ["symbol B T", "symbol C T", "symbol Pending T", "def Alias T @B"]
+    decls += [f"given f{i} P @A{i} @B" for i in range(34)]
+    decls += ["given g P @Alias @C"]
+    add(db, "pages", decls, "Pending")
+    run(db)
+    run(db, "--compose", "--steps", "0")
+    def pending_page():
+        return rows(db, """select id from jobs where kind='rules' and state='ready'
+            and payload like '% inner'""")
+    for _ in range(150):
+        run(db, "--steps", "1")
+        if pending_page():
+            break
+    assert pending_page()
+    saved = db.with_suffix(".saved.ipse")
+    invoke(live, "backup", db, saved)
+    assert "stop=idle " in run(saved)
+    assert rows(saved, "select count(*) from uses where operation='compose'") == [(34,)]
+
+
+def dependent_and_self(db):
+    decls = ["symbol A T", "symbol C T", "symbol Pending T",
+             "symbol F P @A T", "symbol u @A",
+             "given f P @A A @F #0", "given g P A @F @u @C",
+             "given loop P @C @C", "given l P @A @C"]
+    add(db, "dependent", decls, "Pending", "--defer", "u")
+    run(db, "--compose", "--steps", "170")
+    loop = rows(db, """select item from active where need='C' and result='C'
+        and item in (select id from items where origin='seed')""")
+    [(loop,)] = loop
+    assert rows(db, "select item from uses where operation='compose' and first_arg=? and second_arg=?",
+                (loop, loop))
+    [(f,)] = rows(db, "select item from active where need='A' and result='F' AND item IN (SELECT id FROM items WHERE origin='seed')")
+    [(g,)] = rows(db, "select item from active where need='F' and result='C' AND item IN (SELECT id FROM items WHERE origin='seed')")
+    [(job,)] = rows(db, "select id from jobs where kind='compose' and payload=?", (f"{g} {f}",))
+    assert not rows(db, "select 1 from uses where job=?", (job,))
 
 
 def distill(db):
@@ -121,4 +195,7 @@ def distill(db):
 with tempfile.TemporaryDirectory(prefix="ipse-growth-") as tmp:
     compose(pathlib.Path(tmp) / "compose.ipse")
     paged_cut(pathlib.Path(tmp) / "paged.ipse")
+    indexed_chain(pathlib.Path(tmp) / "chain.ipse")
+    indexed_pages(pathlib.Path(tmp) / "indexed-pages.ipse")
+    dependent_and_self(pathlib.Path(tmp) / "dependent.ipse")
     distill(pathlib.Path(tmp) / "distill.ipse")

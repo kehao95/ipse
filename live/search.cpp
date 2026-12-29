@@ -54,7 +54,8 @@ CREATE TABLE IF NOT EXISTS uses(
  operation TEXT NOT NULL, first_arg INTEGER, second_arg INTEGER);
 CREATE TABLE IF NOT EXISTS active(
  seq INTEGER PRIMARY KEY, item INTEGER UNIQUE NOT NULL REFERENCES items,
- owner TEXT NOT NULL REFERENCES questions, head TEXT NOT NULL, need TEXT NOT NULL);
+ owner TEXT NOT NULL REFERENCES questions, head TEXT NOT NULL, need TEXT NOT NULL,
+ result TEXT NOT NULL DEFAULT '*');
 CREATE TABLE IF NOT EXISTS folded(
  item INTEGER PRIMARY KEY REFERENCES items, representative INTEGER NOT NULL REFERENCES items,
  state TEXT NOT NULL, cause INTEGER);
@@ -145,8 +146,9 @@ constexpr auto online = "distill.v1";
 
 // Activation has its own sequence: an old sleeping item may be the last
 // party to arrive. At that moment it must see *all* prior active items.
-void activate(Store& db,const string& id) {
-    db.exec("INSERT INTO active(item,owner,head,need) SELECT id,owner,head,need FROM items WHERE id=?", {id});
+void activate(Store& db,const string& id,const string& result="*") {
+    db.exec("INSERT INTO active(item,owner,head,need,result) "
+            "SELECT id,owner,head,need,? FROM items WHERE id=?", {result,id});
     const auto seq=to_string(db.last_id());
     task(db,"scan",seq+" 0",true);
     auto role=first(db,"SELECT need,origin FROM items WHERE id=?",{id});
@@ -164,6 +166,40 @@ void activate(Store& db,const string& id) {
 // A page pins its upper endpoint to the later activation. Splitting a page
 // and publishing all its matches happen in the same transaction.
 constexpr int page = 32;
+
+string result_key(const Bundle& rule) {
+    try {
+        if (auto result=codomain(rule)) return key(rule.problem,*result);
+    } catch (const Interrupted&) {
+        // A shape hint is optional, even if unfolding takes too much work.
+    }
+    return "*";
+}
+
+// The live workspace schema is additive. Derive the new index once for
+// existing workspaces, without changing pending jobs or activation order.
+void prepare_rule_index(Store& db) {
+    if (db.rows("SELECT 1 FROM sqlite_master WHERE type='table' AND name='active'").empty() ||
+        !db.rows("SELECT 1 FROM sqlite_master WHERE type='index' AND name='by_rule_result'").empty())
+        return;
+    db.transaction([&] {
+        if (db.rows("SELECT 1 FROM pragma_table_info('active') WHERE name='result'").empty()) {
+            db.exec("ALTER TABLE active ADD COLUMN result TEXT NOT NULL DEFAULT '*'");
+            string cursor="0";
+            for (;;) {
+                const auto rows=db.rows("SELECT seq,item FROM active WHERE seq>? AND need<>'' "
+                                        "ORDER BY seq LIMIT "+to_string(page),{cursor});
+                if (rows.empty()) break;
+                for (const auto& r:rows)
+                    db.exec("UPDATE active SET result=? WHERE seq=?",{result_key(item(db,r[1])),r[0]});
+                cursor=rows.back()[0];
+            }
+        }
+        db.exec("CREATE INDEX by_rule_result ON active(owner,result,seq) WHERE need<>'';"
+                "CREATE INDEX by_rule_seq ON active(owner,seq) WHERE need<>''");
+    });
+}
+
 void scan(Store& db,const string& seq,const string& cursor) {
     const auto a=first(db,"SELECT item,owner,head,need FROM active WHERE seq=?",{seq});
     const auto rows=db.rows(
@@ -182,21 +218,41 @@ void scan(Store& db,const string& seq,const string& cursor) {
     if (rows.size()==page) task(db,"scan",seq+" "+rows.back()[0]);
 }
 
-// A rule may meet itself. Each later activation owns the pair and tries
-// both directions. A missed or interrupted check never refutes the goal.
-void rules(Store& db,const string& seq,const string& cursor) {
-    const auto a=first(db,"SELECT item,owner FROM active WHERE seq=?",{seq});
-    auto rows=db.rows("SELECT seq,item FROM active WHERE owner=? AND need<>'' "
-                      "AND seq>? AND seq<=? ORDER BY seq LIMIT "+to_string(page),{a[1],cursor,seq});
-    for (const auto& r:rows) {
-        task(db,"compose",a[0]+" "+r[1]);
-        if (r[1]!=a[0]) task(db,"compose",r[1]+" "+a[0]);
-    }
-    if (rows.size()==page) task(db,"rules",seq+" "+rows.back()[0]);
+// Each ordered pair belongs to the later activation. Index each direction
+// separately so an unrelated key never consumes the page's scan window.
+void rules(Store& db,const string& seq,const string& cursor,const string& direction) {
+    const auto a=first(db,"SELECT item,owner,need,result FROM active WHERE seq=?",{seq});
+    if (a[2].empty()) return;
+    const auto meet=[&](bool with_outer) {
+        const auto& shape=a[with_outer?3:2];
+        const string column=with_outer?"need":"result";
+        const string index=shape=="*"?"by_rule_seq":with_outer?"by_wait":"by_rule_result";
+        const string base="SELECT seq,item FROM active INDEXED BY "+index+
+                          " WHERE owner=?1 AND seq>?2 AND seq"+(with_outer?"<":"<=")+
+                          "?3 AND need<>''";
+        Row args{a[1],cursor,seq};
+        string sql=base;
+        if (shape!="*") {
+            // Separate keyed ranges allow SQLite to merge in seq order
+            // directly from the index, including the wildcard range.
+            sql=base+" AND "+column+"=?4 UNION ALL "+base+" AND "+column+"='*'";
+            args.push_back(shape);
+        }
+        const auto rows=db.rows(sql+" ORDER BY seq LIMIT "+to_string(page),args);
+        for (const auto& r:rows) {
+            const auto& outer=with_outer?r[1]:a[0];
+            const auto& inner=with_outer?a[0]:r[1];
+            task(db,"compose",outer+" "+inner);
+        }
+        if (rows.size()==page)
+            task(db,"rules",seq+" "+rows.back()[0]+(with_outer?" outer":" inner"));
+    };
+    if (direction.empty() || direction=="inner") meet(false);
+    if (direction.empty() || direction=="outer") meet(true);
 }
 
 struct Proposal {
-    string bundle,head,need,support,answer,answer_support;
+    string bundle,head,need,result="*",support,answer,answer_support;
     long long cost=0;
     bool atom=false,nested=false;
 };
@@ -213,6 +269,7 @@ Proposal inspect(const Bundle& b,const Problem& q) {
     if (auto ty=domain(b)) {
         p.head="$pi";
         p.need=key(b.problem,*ty);
+        p.result=result_key(b);
         p.nested=function_type(b,*ty);
         if (p.nested) p.need="$pi";
     }
@@ -252,7 +309,7 @@ void organize(Store& db,const string& owner,const string& id,const Proposal& p) 
             }
         }
     }
-    activate(db,id);
+    activate(db,id,p.result);
 }
 
 // Each receiving question can compare its own derivations and those
@@ -463,6 +520,9 @@ Commit compute(Store& db,const Job& job) {
             }
         };
     }
+    if (op=="rules" && (a.size()==2 ||
+                        (a.size()==3 && (a[2]=="inner" || a[2]=="outer"))))
+        return [&db,a]{ rules(db,a[0],a[1],a.size()==3?a[2]:""); };
     if (a.size()!=(op=="seek"?3:2)) throw std::runtime_error("malformed work record");
     if (op=="wake") return [&db,a]{
         auto waits=db.rows("SELECT seq,item FROM active WHERE owner=(SELECT owner FROM active WHERE seq=?) "
@@ -472,7 +532,6 @@ Commit compute(Store& db,const Job& job) {
         if (waits.size()==page) task(db,"wake",a[0]+" "+waits.back()[0]);
     };
     if (op=="compare") return [&db,a]{ compare_page(db,a[0],a[1]); };
-    if (op=="rules") return [&db,a]{ rules(db,a[0],a[1]); };
     if (op=="scan") return [&db,a]{ scan(db,a[0],a[1]); };
     if (op=="distinguish") {
         auto diff=distinguish(item(db,a[1]),item(db,a[0]));
@@ -648,6 +707,7 @@ int run(Store& db,const Budget& b) {
     using Clock=std::chrono::steady_clock;
     const auto start=Clock::now();
     if (!b.until.empty()) question(db,b.until);
+    prepare_rule_index(db);
     if (b.compose) db.enable_pass(composition,[&]{
         auto hi=first(db,"SELECT coalesce(max(seq),0) FROM active")[0];
         if (hi!="0") task(db,"backfill",string(composition)+" 0 "+hi);
