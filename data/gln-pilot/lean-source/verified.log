@@ -1,0 +1,11 @@
+EndomorphismLifts: public_declarations=7 same_types_and_axioms, lines_and_bytes=[(62, 2461), (66, 2629)], affected_proof_nodes=[8653, 5778]
+PerfectPairings: public_declarations=18 same_types_and_axioms, lines_and_bytes=[(112, 6871), (113, 6981)], affected_proof_nodes=[656936, 385493]
+PrismIdentity.lean:32:10: warning: `dif_pos` has been deprecated: Use `dite_eq_left` instead
+PrismIdentity.lean:32:30: warning: `dif_pos` has been deprecated: Use `dite_eq_left` instead
+PrismIdentity.lean:33:10: warning: `dif_neg` has been deprecated: Use `dite_eq_right` instead
+PrismIdentity.lean:33:30: warning: `dif_neg` has been deprecated: Use `dite_eq_right` instead
+PrismIdentity.lean:32:10: warning: `dif_pos` has been deprecated: Use `dite_eq_left` instead
+PrismIdentity.lean:32:30: warning: `dif_pos` has been deprecated: Use `dite_eq_left` instead
+PrismIdentity.lean:33:10: warning: `dif_neg` has been deprecated: Use `dite_eq_right` instead
+PrismIdentity.lean:33:30: warning: `dif_neg` has been deprecated: Use `dite_eq_right` instead
+PrismIdentity: public_declarations=14 same_types_and_axioms, lines_and_bytes=[(125, 5755), (122, 5426)], affected_proof_nodes=[594849, 379789]

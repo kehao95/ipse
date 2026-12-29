@@ -1,0 +1,30 @@
+--- a/Results/AllFields/Kunneth/PerfectPairings.lean
++++ b/Results/AllFields/Kunneth/PerfectPairings.lean
+@@ -80,19 +80,20 @@
+   refine (equivFinsuppOfBasisLeft (Module.Basis.ofVectorSpace F K)).map_eq_zero_iff.1 (Finsupp.ext fun i => h _ fun y => ?_)
+   rw [key, hx, map_zero, Finsupp.zero_apply]
+ 
+-theorem left {t : D →ₗ[F] F} (h : ∀ x, (∀ y, t (m x y) = 0) → x = 0) (x : K ⊗[F] C) (hx : ∀ y, fn K t (m.baseChange K x y) = 0) : x = 0 := by
+-  refine separating (fun y => t ∘ₗ m.flip y) h x fun y => Eq.trans ?_ (hx (1 ⊗ₜ y))
+-  clear hx
+-  induction x with
+-  | add _ _ h h' => simp only [map_add, LinearMap.add_apply, h, h']
+-  | tmul a x => simp
+-
+ theorem right {t : D →ₗ[F] F} (h : ∀ x, (∀ y, t (m y x) = 0) → x = 0) (x : K ⊗[F] C) (hx : ∀ y, fn K t (m.baseChange K y x) = 0) : x = 0 := by
+   refine separating (fun y => t ∘ₗ m y) h x fun y => Eq.trans ?_ (hx (1 ⊗ₜ y))
+   clear hx
+   induction x with
+   | add _ _ h h' => simp only [map_add, h, h']
+   | tmul a x => simp
++
++private theorem baseChange_flip (x y : K ⊗[F] C) :
++    LinearMap.BilinMap.baseChange K m.flip x y = m.baseChange K y x :=
++  ext₂ (f := LinearMap.BilinMap.baseChange K m.flip) (g := (m.baseChange K).flip)
++    (fun a b x y => by simp [mul_comm]) x y
++
++theorem left {t : D →ₗ[F] F} (h : ∀ x, (∀ y, t (m x y) = 0) → x = 0) (x : K ⊗[F] C) (hx : ∀ y, fn K t (m.baseChange K x y) = 0) : x = 0 :=
++  right (m := m.flip) h x fun y => by rw [baseChange_flip]; exact hx y
+ 
+ end
+ 

@@ -1,0 +1,24 @@
+--- a/Results/AllFields/ProperMotives/EndomorphismLifts.lean
++++ b/Results/AllFields/ProperMotives/EndomorphismLifts.lean
+@@ -15,14 +15,18 @@
+ 
+ include h
+ 
++private theorem lift_postcompose {S : Scheme.{0}} (f : X ⟶ S) :
++    a ≫ π ≫ f = π ≫ c ≫ f :=
++  (Eq.trans (Eq.trans (Eq.symm (Category.assoc a π f)) (congrArg (· ≫ f) h)) (Category.assoc π c f))
++
+ theorem comp (h' : b ≫ π = π ≫ d) : (a ≫ b) ≫ π = π ≫ c ≫ d := by
+-  rw [Category.assoc, h', ← Category.assoc, h, Category.assoc]
++  rw [Category.assoc, h', lift_postcompose π h]
+ 
+ theorem base {S : Scheme.{0}} {f : X ⟶ S} (hc : c ≫ f = f) : a ≫ π ≫ f = π ≫ f := by
+-  rw [← Category.assoc, h, Category.assoc, hc]
++  rw [lift_postcompose π h f, hc]
+ 
+ theorem trans {S : Scheme.{0}} {f : X ⟶ S} {s : S ⟶ S} (hc : c ≫ f = f ≫ s) : a ≫ π ≫ f = (π ≫ f) ≫ s := by
+-  rw [← Category.assoc, h, Category.assoc, hc, Category.assoc]
++  rw [lift_postcompose π h f, hc, Category.assoc]
+ 
+ theorem apply (y : Y) : π (a y) = c (π y) := by
+   rw [← Scheme.Hom.comp_apply, h, Scheme.Hom.comp_apply]
