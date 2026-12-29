@@ -146,4 +146,13 @@ theorem same_network :
   rw [packet_iff, ← Indexed.indexed_iff]
   exact (binary_iff _).symm
 
+/-- Uniform compilation preserves each answer, not the discovery layer. -/
+theorem compiled_readout :
+    ∃ compile : Sig → Nat.Partrec.Code, Universal.LF.Compiler compile ∧
+      ∀ s g j p, (∃ n, p ∈ answers s g j n) ↔
+        ∃ n, Universal.Cell.clause (compile s) [] (Encodable.encode (answer s g p j)) ∈
+          Universal.stage Universal.machine {compile s} n := by
+  obtain ⟨c,h⟩ := Universal.LF.compiler_exists
+  exact ⟨c,h,fun s g j p => readout.trans (h.witness s g p j).symm⟩
+
 end Ipse.L2

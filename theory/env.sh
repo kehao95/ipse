@@ -25,5 +25,8 @@ done
 survey_modules='Discovery Local History Binding Residual Series
 Frontier Network Table Greedy Cost Fair Schedule Choices Growth
 Projection Observation Capacity Defect Split Relaxation Preparation Withdrawal'
-l2_modules='Generation Pullback Generalize Conditions Separation GenerationExamples'
+# Shared with the independent executable presentation in l2/check.sh.
+code_modules='Coverage Calculus ProofSpace SyntaxCode BindingCode FiniteLayers
+Instruction Universal Conditional Signature RuleCode Compilation ClosureCode'
+l2_modules="Generation Pullback Generalize Conditions Separation GenerationExamples $code_modules"
 theory_modules="$survey_modules $l2_modules"

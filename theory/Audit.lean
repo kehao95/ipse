@@ -11,6 +11,7 @@ import Relaxation
 import Withdrawal
 import Generalize
 import GenerationExamples
+import ClosureCode
 import Lean
 
 /-! Check every local declaration, including private helpers, after elaboration.

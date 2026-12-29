@@ -16,7 +16,9 @@ roots = [
   "Projection", "Observation", "Capacity", "Defect", "Split", "Relaxation",
   "Preparation", "Withdrawal",
   "Generation", "Pullback", "Generalize", "Conditions", "Separation",
-  "GenerationExamples",
+  "GenerationExamples", "Coverage", "Calculus", "ProofSpace", "SyntaxCode",
+  "BindingCode", "FiniteLayers", "Instruction", "Universal", "Conditional",
+  "Signature", "RuleCode", "Compilation", "ClosureCode",
 ]
 
 [[lean_lib]]

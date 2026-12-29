@@ -1,5 +1,5 @@
+import SyntaxCode
 import ProofSpace
-import Mathlib.Tactic.DeriveEncodable
 import Mathlib.Logic.Equiv.List
 import Mathlib.Data.Set.Finite.Lattice
 
@@ -10,8 +10,9 @@ on the size of a stage or a proof. -/
 namespace Ipse
 open Generation
 
-deriving instance Encodable for Calculus.Term, Calculus.Decl, Calculus.Judgment
-deriving instance Encodable for Step
+instance {X K : Type} [Primcodable X] [Primcodable K] : Primcodable (Step X K) :=
+  Primcodable.ofEquiv (K × List X × X)
+    ⟨fun e => (e.kind,e.inputs,e.output),fun p => ⟨p.1,p.2.1,p.2.2⟩,fun _ => rfl,fun _ => rfl⟩
 
 namespace Indexed
 open Pairing
@@ -170,16 +171,22 @@ private theorem arity_arrows (n : Nat) : arity (arrows n) = n+1 := by
   | zero => rfl
   | succ n ih => simp [arrows,arity,ih]
 
-private def indexOfTarget : Token Judgment Unit → Nat
-  | .carry (.fact (.answer _ _ _ j)) => arity j - 1
-  | _ => 0
+/-- Any finite collection of reported targets misses a closed theorem. -/
+theorem finite_misses {T : Set Term} (ht : T.Finite) :
+    ∃ j, Provable atom [] j ∧ j ∉ T := by
+  obtain ⟨i,miss⟩ := (ht.image (fun t => arity t - 1)).exists_notMem
+  exact ⟨arrows i,arrows_ok i [] (.root atom_valid),fun h =>
+    miss ⟨_,h,by simp [arity_arrows]⟩⟩
+
+private def targetOf : Token Judgment Unit → Term
+  | .carry (.fact (.answer _ _ _ j)) => j
+  | _ => type
 
 theorem no_uniform_depth (n : Nat) :
     ∃ j, Provable atom [] j ∧
       ∀ p, Token.carry (.fact (.answer atom [] p j)) ∉ stage atom n := by
-  obtain ⟨i,miss⟩ := ((stage_finite atom n).image indexOfTarget).exists_notMem
-  refine ⟨arrows i,arrows_ok i [] (.root atom_valid),fun p present => miss ?_⟩
-  exact ⟨_,present,by simp [indexOfTarget,arity_arrows]⟩
+  obtain ⟨j,ok,miss⟩ := finite_misses ((stage_finite atom n).image targetOf)
+  exact ⟨j,ok,fun _ h => miss ⟨_,h,rfl⟩⟩
 
 end ProofSpace
 end Ipse

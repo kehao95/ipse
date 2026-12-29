@@ -40,6 +40,13 @@ private def edge : Edge := ⟨(),[x,x],x⟩
 #guard join (.need edge x []) (.fact x) = {.fact x}
 #guard join (.fact x) (.need edge x []) = ∅
 #guard join (.need edge x []) (.fact (equal atom type type)) = ∅
+-- The universal code preserves the same evidence and does not borrow
+-- declarations or discharge a temporary assumption in the empty scope.
+#print axioms Ipse.L2.compiled_steps
+#print axioms Ipse.L2.compiled_readout
+#print axioms Ipse.Universal.LF.Compiler.conditionals
+#print axioms Ipse.Universal.LF.Compiler.no_import
+#print axioms Ipse.Universal.LF.Compiler.no_escape
 #print axioms Ipse.L2.packet_iff
 #print axioms Ipse.L2.same_network
 #print axioms Ipse.L2.trace_iff
