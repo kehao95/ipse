@@ -14,12 +14,14 @@ private partial def unkey : Json → Except String Name
   | .arr #[p, n] => return .num (← unkey p) (← n.getNat?)
   | _ => throw "bad name"
 
--- This format has no free universes or metavariables.
+-- A question may refer to the surrounding declaration's universe parameters.
+-- Their names and sharing survive replay. Exports must still pass closed below.
 private def encL : Level → Json
   | .zero => .null
   | .succ l => .arr #[.str "s", encL l]
   | .max u v => .arr #[.str "m", encL u, encL v]
   | .imax u v => .arr #[.str "i", encL u, encL v]
+  | .param n => .arr #[.str "p", key n]
   | _ => .str "open"
 
 private partial def decL : Json → Except String Level
@@ -27,6 +29,7 @@ private partial def decL : Json → Except String Level
   | .arr #[.str "s", l] => return .succ (← decL l)
   | .arr #[.str "m", l, r] => return .max (← decL l) (← decL r)
   | .arr #[.str "i", l, r] => return .imax (← decL l) (← decL r)
+  | .arr #[.str "p", n] => return .param (← unkey n)
   | _ => throw "bad universe"
 
 private def bi := #[BinderInfo.default, .implicit, .strictImplicit, .instImplicit]
@@ -63,6 +66,13 @@ private partial def dec : Json → Except String Expr
 
 private def closed (e : Expr) : Bool :=
   !e.hasLooseBVars && !e.hasFVar && !e.hasMVar && !e.hasLevelParam && !e.hasLevelMVar
+
+-- Only serialize the local goal. Never accept a file as a source of new parameters.
+def encodeGoal (goal : Expr) : Except String Json := do
+  let data := encode goal
+  let e ← dec data
+  if e.hasLooseBVars || e.hasFVar || e.hasMVar then throw "open goal"
+  return data
 
 def decode (j : Json) : Except String Expr := do
   let e ← dec j

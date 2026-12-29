@@ -22,6 +22,8 @@ for dir in "$packages"/*/.lake/build/lib/lean; do
 done
 
 # Topological order shared by the clean check and both bootstrap passes.
-theory_modules='Discovery Local History Binding Residual Series
+survey_modules='Discovery Local History Binding Residual Series
 Frontier Network Table Greedy Cost Fair Schedule Choices Growth
 Projection Observation Capacity Defect Split Relaxation Preparation Withdrawal'
+l2_modules='Generation Pullback Generalize Conditions Separation GenerationExamples'
+theory_modules="$survey_modules $l2_modules"

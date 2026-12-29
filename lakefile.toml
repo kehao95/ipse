@@ -15,9 +15,11 @@ roots = [
   "Network", "Table", "Greedy", "Cost", "Fair", "Schedule", "Choices", "Growth",
   "Projection", "Observation", "Capacity", "Defect", "Split", "Relaxation",
   "Preparation", "Withdrawal",
+  "Generation", "Pullback", "Generalize", "Conditions", "Separation",
+  "GenerationExamples",
 ]
 
 [[lean_lib]]
 name = "IpseBridge"
 srcDir = "bootstrap"
-roots = ["Portable", "Ledger", "Bridge"]
+roots = ["Portable", "Ledger", "GenerateProof", "Bridge"]

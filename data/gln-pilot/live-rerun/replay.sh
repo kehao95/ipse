@@ -10,7 +10,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/gln-ipse-replay.XXXXXX")
 printf 'work=%s\n' "$work"
 sh "$root/build.sh" "$work/bin" --live
 mkdir "$work/bridge"
-cp "$report/"Probe.lean "$root/bootstrap/"Portable.lean "$root/bootstrap/"Ledger.lean "$work/bridge/"
+cp "$report/"Probe.lean "$root/bootstrap/"Portable.lean "$root/bootstrap/"Ledger.lean "$root/bootstrap/"GenerateProof.lean "$work/bridge/"
 # Expose the existing helper only in this isolated copy.
 sed 's/^private def solve (g/def solve (g/' "$root/bootstrap/Bridge.lean" > "$work/bridge/Bridge.lean"
 {
@@ -24,7 +24,7 @@ sed 's/^private def solve (g/def solve (g/' "$root/bootstrap/Bridge.lean" > "$wo
   cd "$work/bridge"
   LEAN_PATH="$work/bridge:$GLN_LEAN_PATH"
   export LEAN_PATH
-  for module in Portable Ledger Bridge Probe Share; do
+  for module in Portable Ledger GenerateProof Bridge Probe Share; do
     lean +leanprover/lean4:v4.34.1 -o "$module.olean" "$module.lean"
   done
 )

@@ -17,6 +17,8 @@ python3 "$src/tests/live_binding.py" "$tmp/bin/ipse-live" "$tmp/bin/ipse"
 python3 "$src/tests/live_exclusion.py" "$tmp/bin/ipse-live" "$tmp/bin/ipse"
 python3 "$src/explore/test_joint.py"
 sh "$src/tests/live_resume.sh" "$tmp/bin/ipse-live" "$tmp/bin/ipse"
+python3 -B "$src/tests/generation/live.py" "$tmp/bin"
+python3 -B "$src/tests/generation/check.py" "$tmp/bin/network"
 sh "$src/tests/network.sh" "$tmp/bin/network"
 sh "$src/tests/prove.sh" "$tmp/bin/prove" "$tmp/bin/ipse"
 bin/examples in > generated

@@ -2,6 +2,10 @@
 
 **Ipse 从证明途中截取一段推理，把它实际用到的局部条件变成参数。** 新题可以换对象、换局部变量名、换用途。只要能在新环境里重建同一份构造，并且补齐剩余条件，就能沿用这段推理。
 
+[固定的 324 题自举](SURVEY.md)只对原 23 个模块逐题隐藏证明，不提供指定规则，分别测量空历史和跨题复用。运行 `sh bootstrap/survey.sh` 可生成两份包含未决题的网络，并关闭搜索器重放。新增的 [L2 证明](../theory/GENERATION.md)在冻结题面全部完成后才加载，参与公理审计，不计入这批成绩。
+
+使用 `IPSE_GENERATION=1 sh bootstrap/survey.sh` 可以让 Ipse 从递归证据选择归纳规则。另见[联合归纳、换题复用和对照](../explore/generation/README.md)及[逐题结果](generation.tsv)。
+
 ## 一个没有预先命名的引理
 
 在 [Discovery](../theory/Discovery.lean) 中，`Offers.mono` 证明扩大可用构造集会保留已有答案。Ipse 在证明这道题时，取出其中一个归纳分支，闭合后得到如下条件构造。这里省略了类型参数。

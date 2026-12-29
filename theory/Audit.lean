@@ -9,6 +9,8 @@ import Observation
 import Split
 import Relaxation
 import Withdrawal
+import Generalize
+import GenerationExamples
 import Lean
 
 /-! Check every local declaration, including private helpers, after elaboration.

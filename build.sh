@@ -17,7 +17,7 @@ compile explore/prove.cpp "$out/kernel.o" "$out/record.o" -o "$out/prove"
 if [ "${2-}" = --search ]; then exit 0; fi
 compile -c live/store.cpp -o "$out/store.o"
 compile -c live/terms.cpp -o "$out/terms.o"
-compile live/main.cpp live/search.cpp live/theory.cpp explore/distill.cpp "$out/terms.o" "$out/store.o" "$out/kernel.o" "$out/record.o" -pthread -lsqlite3 -o "$out/ipse-live"
+compile live/main.cpp live/search.cpp live/growth.cpp live/method.cpp live/theory.cpp explore/distill.cpp "$out/terms.o" "$out/store.o" "$out/kernel.o" "$out/record.o" -pthread -lsqlite3 -o "$out/ipse-live"
 if [ "${2-}" = --live ]; then exit 0; fi
 compile tests/live_terms.cpp "$out/terms.o" "$out/kernel.o" "$out/record.o" -o "$out/live-terms"
 compile tests/live_store.cpp "$out/store.o" -pthread -lsqlite3 -o "$out/live-store"

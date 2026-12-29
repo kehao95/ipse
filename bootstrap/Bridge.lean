@@ -1,4 +1,4 @@
-import Ledger
+import GenerateProof
 
 /-! Open a finite slice of Lean obligations. The inputs to the native search
 are opaque judgments and ordered applications. A returned term must also
@@ -107,10 +107,29 @@ private def matchHistory (graph : Graph) (i : Nat) (target : Expr)
     (history : Array Lemma) (hypotheses : Array Expr) (live := false) : MetaM Graph := do
   let mut graph := graph
   let raw ← instantiateMVars (← graph.tasks[i]!.getType)
-  for item in history do
+  let grow ← Generation.enabled
+  let mut projected := #[]
+  let localPred := raw.getAppFn.isFVar && raw.getAppNumArgs > 0
+  if grow && (localPred || raw.getAppFn.isConst) then
+    for item in history do
+      let tail := item.ty.getForallBody
+      if !Generation.canProject item then continue
+      if !localPred && !tail.getUsedConstants.contains raw.getAppFn.constName! then continue
+      for part in ← Generation.projections item do
+        projected := projected.push part
+  for item in history ++ projected, k in [:history.size + projected.size] do
     let head := item.ty.getForallBody.getAppFn.constName?
-    if head.isNone || (head != raw.getAppFn.constName? && head != target.getAppFn.constName?) then
+    if head.isNone then
+      if k < history.size || !localPred ||
+          item.ty.getForallBody.getAppNumArgs != raw.getAppNumArgs then continue
+    else if head != raw.getAppFn.constName? && head != target.getAppFn.constName? then
       continue
+    if grow then
+      if let some (t,_,_) := target.eq? then
+        if let some (u,_,_) := item.ty.getForallBody.eq? then
+          if let some a := t.getAppFn.constName? then
+            if let some b := u.getAppFn.constName? then
+              if a != b then continue
     let src := some item.origin
     let label := if live then s!"live[{item.origin.edge}]" else s!"reuse[{item.origin.key}]"
     graph ← add graph i label (resume item none) src
@@ -135,8 +154,10 @@ private def expand (s : Graph) (i : Nat) (lemmas : Array Name) (history : Array 
       hypotheses := hypotheses.push l.toExpr
     else if !t.isSort then data := data.push l.toExpr
   graph ← matchHistory graph i target history hypotheses
+  let grow ← Generation.enabled
   let mut choices := #[]
-  for n in lemmas do
+  let auto ← if grow && lemmas.isEmpty then Generation.rules (i == 0) target hypotheses else pure #[]
+  for n in lemmas ++ auto do
     if let .recInfo _ := (← getConstInfo n) then
       if i == 0 then
         for h in hypotheses do
@@ -144,6 +165,15 @@ private def expand (s : Graph) (i : Nat) (lemmas : Array Name) (history : Array 
             return (← g.induction h.fvarId! n).toList.map (·.mvarId)
     else choices := choices.push n
   if target.isForall then
+    if grow && !graph.edges.any (fun e => e.head == i && e.rule.startsWith "induct[") then
+      if let some f ← Generation.discover target hypotheses then
+        let previous := graph.edges.size
+        if f.members.size > 1 then
+          graph ← add graph i "project-family" (Generation.request f)
+        if f.members.size == 1 || previous < graph.edges.size then
+          let j := if f.members.size == 1 then i else graph.edges.back!.inputs[0]!
+          if !graph.edges.any (fun e => e.head == j && e.rule.startsWith "induct[") then
+            graph ← add graph j s!"induct[{f.members.size}]" (Generation.induction f)
     return ← add graph i "intro" fun g => do return [(← g.intro1P).2]
   if let some (_,x,y) := target.eq? then
     if ← isDefEqGuarded x y then
@@ -356,7 +386,7 @@ private def tryPublish (live : Live) (s : Graph) (decl : Expr) (trees : Array (O
     let branches := tokens.filter fun tag =>
       if let some j := (tag.drop 2).toString.toNat? then !s.edges[j]!.inputs.isEmpty
       else false
-    if branches.size < 2 then continue
+    if branches.size < 2 && !(trees[i]!.any fun j => s.edges[j]!.rule.startsWith "induct[") then continue
     let st ← saveState
     let candidate ← try
       let (sub, pos) ← replay s tokens 0 i 0
@@ -442,8 +472,9 @@ private def Receiver.accept (state : Receiver) (live : Live) (lemmas : Array Nam
   return {state with graph := s, known := available s state.known}
 
 private def liveConfig (decl : Expr) (lemmas : Array Name) : MetaM Json := do
-  return .arr #[Portable.encode decl, toJson (lemmas.map toString),
+  let base := #[Portable.encode decl, toJson (lemmas.map toString),
     ← fingerprints (lemmas ++ decl.getUsedConstants)]
+  return .arr (if ← Generation.enabled then base.push (.str "generation1") else base)
 
 private def saveReceiver (state : Receiver) (live : Live) (config : Json) (initial : String)
     (decl : Expr) : MetaM Unit := do
@@ -592,7 +623,8 @@ private def liveGraph (live : Live) (mode : String) (g : MVarId) (decl : Expr)
   let result ← receive live ⟨s, available s, 0, 0, #[]⟩ lemmas decl initial (mode == "replay")
   return (result.graph, result.known)
 
-private def solve (g : MVarId) (name : String) (lemmas : Array Name) : MetaM Unit := g.withContext do
+private def solve (g : MVarId) (name : String) (lemmas : Array Name)
+    (recordOnly := false) : MetaM Unit := g.withContext do
   let root := (← env "IPSE_OUT") ++ "/" ++ name
   let bin ← env "IPSE_BIN"
   let mode := (← IO.getEnv "IPSE_LIVE_MODE").getD ""
@@ -641,8 +673,7 @@ private def solve (g : MVarId) (name : String) (lemmas : Array Name) : MetaM Uni
         let id := slots.getD l.fvarId slots.size
         slots := slots.insert l.fvarId id
         scope := scope.push (toJson (l.index, id))
-      let data := Portable.encode bound
-      let _ ← IO.ofExcept (Portable.decode data)
+      let data ← IO.ofExcept (Portable.encodeGoal bound)
       let node := Json.arr #[.str "lean4", data, .str t.pretty, .arr scope]
       nodes := nodes.push node.compress
     if live.isNone then s ← expand s i lemmas history
@@ -653,6 +684,11 @@ private def solve (g : MVarId) (name : String) (lemmas : Array Name) : MetaM Uni
       throwError "target already supplied as a fact"
     report := report ++ s!"R{j} {e.rule} {e.inputs} -> J{e.head}\n"
   let slice : Slice := {name, nodes, edges := s.edges.map (·.toArc)}
+  if recordOnly then
+    -- Recreate a survey's open slice without invoking the search executable.
+    -- This path cannot close a goal, replay a tree, or publish an export.
+    slice.record file
+    return
   let q := root ++ ".question"
   let p := root ++ ".proof"
   let b := root ++ ".bundle"
@@ -704,11 +740,14 @@ private def solve (g : MVarId) (name : String) (lemmas : Array Name) : MetaM Uni
       if e.inputs.isEmpty || seen.contains idx then continue
       seen := seen.push idx
       -- Harvest proper compositions, not single rule instantiations.
-      if e.head != 0 && !e.inputs.any (fun j =>
+      if e.head != 0 && !e.rule.startsWith "induct[" && !e.inputs.any (fun j =>
           path.any fun k => s.edges[k]!.head == j && !s.edges[k]!.inputs.isEmpty) then continue
       let sub ← instantiateMVars (mkMVar e.term)
       let (ty,f) ← extract s.tasks[e.head]! sub
       if e.head != 0 && (← isDefEqGuarded ty decl) then continue
+      -- The Lean declaration can replay a polymorphic step locally. Do not
+      -- offer it as a closed, monomorphic lemma to a different declaration.
+      if ty.hasLevelParam || f.hasLevelParam then continue
       if interfaces.contains ty then continue
       interfaces := interfaces.push ty
       pubs := pubs.push (idx, ← publish ty f)
@@ -727,6 +766,9 @@ private def solve (g : MVarId) (name : String) (lemmas : Array Name) : MetaM Uni
           if let some via := e.via then session.log s!"used {via.edge} R{idx} J{e.head}"
   g.assign val
   logInfo m!"ipse {name} nodes={s.tasks.size} edges={s.edges.size} term_tokens={pos-1}"
+
+def recordOpen (g : MVarId) (name : String) : MetaM Unit :=
+  solve g name #[] (recordOnly := true)
 
 elab "ipse_prove" rules:(ident)* : tactic => do
   let some decl ← Term.getDeclName? | throwError "expected a named declaration"

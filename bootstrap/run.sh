@@ -32,7 +32,7 @@ fi
 # Freeze a single proof-free template before either compilation. Never
 # read Lean code or binaries from the supplied evidence directory.
 mkdir "$work/support" "$work/template"
-cp "$src/Portable.lean" "$src/Ledger.lean" "$src/Bridge.lean" "$src/targets" "$src/replace.awk" "$src/Observe.lean" \
+cp "$src/Portable.lean" "$src/Ledger.lean" "$src/GenerateProof.lean" "$src/Bridge.lean" "$src/targets" "$src/replace.awk" "$src/Observe.lean" \
    "$src/observe.sh" "$work/support/"
 if [ "$#" -eq 0 ]; then
     cp "$src/observe.cpp" "$src/controls.sh" "$work/support/"
@@ -59,7 +59,7 @@ else
     sh "$root/build.sh" "$IPSE_BIN" --network-only
     "$IPSE_BIN/network" "$work/snapshot.ipse"
 fi
-(cd "$src" && for m in Portable Ledger Bridge; do
+(cd "$src" && for m in Portable Ledger GenerateProof Bridge; do
     LEAN_PATH=. lean -DwarningAsError=true -o "$m.olean" "$m.lean"
 done)
 

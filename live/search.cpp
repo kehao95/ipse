@@ -2,6 +2,7 @@
 // inputs, including the identity of each argument occurrence. No worklist,
 // search result or support summary has authority to certify an answer.
 #include "search.hpp"
+#include "growth.hpp"
 #include "theory.hpp"
 #include "terms.hpp"
 #include "explore/proof_search.hpp"
@@ -11,6 +12,8 @@
 #include <condition_variable>
 #include <exception>
 #include <iostream>
+#include <map>
+#include <fstream>
 #include <set>
 #include <sstream>
 #include <stdexcept>
@@ -145,6 +148,8 @@ constexpr auto composition = "compose.v1";
 constexpr auto online = "distill.v1";
 constexpr auto directed = "directed.v1";
 constexpr auto binding = "binding.v1";
+constexpr auto opposition = "oppose.v1";
+constexpr auto growth = "grow.v1";
 constexpr auto candidates = "candidates.v1";
 
 void apply_task(Store& db,const string& rule,const string& input,bool focused) {
@@ -178,6 +183,10 @@ void activate(Store& db,const string& id,const string& result="*") {
             "SELECT id,owner,head,need,? FROM items WHERE id=?", {result,id});
     const auto seq=to_string(db.last_id());
     task(db,"scan",seq+" 0",true);
+    if (db.pass_enabled(growth))
+        for (auto& r:db.rows("SELECT w.id FROM growth_waits w JOIN requests q ON w.target=q.id "
+                             "JOIN items i ON i.owner=q.owner WHERE i.id=? AND w.rule!=i.id ORDER BY w.id",{id}))
+            task(db,"suggest",r[0]+" "+id);
     auto role=first(db,"SELECT need,origin FROM items WHERE id=?",{id});
     if (!role[0].empty() && db.pass_enabled(composition))
         task(db,"rules",seq+" 0");
@@ -188,7 +197,7 @@ void activate(Store& db,const string& id,const string& result="*") {
     if (role[0]=="$pi") task(db,"seek",id+" 1 "+seq);
     // Catch function obligations already attempted before an import. Pin
     // the horizon, so resuming never observes a different set of inputs.
-    if ((role[1]=="import" || role[1]=="law" || role[1]=="compose") && !db.rows(
+    if ((role[1]=="import" || role[1]=="law" || role[1]=="compose" || role[1]=="repair" || role[1]=="meet" || role[1]=="specialize" || role[1]=="suggest") && !db.rows(
             "SELECT 1 FROM active WHERE owner=(SELECT owner FROM items WHERE id=?) "
             "AND need='$pi' AND seq<? LIMIT 1",{id,seq}).empty())
         task(db,"wake",seq+" 0",true);
@@ -320,6 +329,11 @@ string add_request(Store& db,const string& owner,const string& goal,const string
         !rows.empty()) return rows[0][0];
     db.exec("INSERT INTO requests(owner,question,head) VALUES(?,?,?)",{owner,goal,head});
     const auto id=to_string(db.last_id());
+    if (db.pass_enabled(opposition) && !db.rows("SELECT 1 FROM opposition WHERE owner=?",{owner}).empty())
+        task(db,"oppose",id,true);
+    if (db.pass_enabled(growth))
+        for (auto& r:db.rows("SELECT id FROM methods WHERE owner=? ORDER BY id",{owner}))
+            task(db,"instantiate",r[0]+" "+id,true);
     const auto hi=first(db,"SELECT coalesce(max(seq),0) FROM active")[0];
     if (hi!="0") task(db,"request-scan",id+" 0 "+hi+" bound",true);
     return id;
@@ -332,7 +346,11 @@ void request_scan(Store& db,const Row& a) {
     const auto rows=db.rows("SELECT seq,item FROM active WHERE owner=? AND seq>? AND seq<=? "
                             "AND need<>'' AND (result=? OR result='*' OR ?='*') "
                             "ORDER BY seq LIMIT "+to_string(page),{req[0],a[1],a[2],req[1],req[1]});
-    for (const auto& row:rows) task(db,"request-route",a[0]+" "+row[1]+" bound",true);
+    const bool grow=db.pass_enabled(growth);
+    for (const auto& row:rows) {
+        task(db,"request-route",a[0]+" "+row[1]+" bound",true);
+        if (grow) task(db,"specialize",a[0]+" "+row[1],true);
+    }
     if (rows.size()==page && rows.back()[0]!=a[2])
         task(db,"request-scan",a[0]+" "+rows.back()[0]+" "+a[2]+" bound",true);
 }
@@ -342,7 +360,11 @@ void request_wake(Store& db,const Row& a) {
     const auto rows=db.rows("SELECT id FROM requests WHERE owner=? AND id>? AND id<=? "
                             "AND (head=? OR head='*' OR ?='*') "
                             "ORDER BY id LIMIT "+to_string(page),{rule[1],a[1],a[2],rule[2],rule[2]});
-    for (const auto& row:rows) task(db,"request-route",row[0]+" "+rule[0]+" bound",true);
+    const bool grow=db.pass_enabled(growth);
+    for (const auto& row:rows) {
+        task(db,"request-route",row[0]+" "+rule[0]+" bound",true);
+        if (grow) task(db,"specialize",row[0]+" "+rule[0],true);
+    }
     if (rows.size()==page && rows.back()[0]!=a[2])
         task(db,"request-wake",a[0]+" "+rows.back()[0]+" "+a[2],true);
 }
@@ -514,7 +536,7 @@ void backlog(Store& db,const string& pass,const string& cursor,const string& hig
         if (rows.size()==page) last=rows.back();
     } else if (pass==online) {
         const auto rows=db.rows("SELECT id,owner FROM items WHERE id>? AND id<=? AND EXISTS "
-            "(SELECT 1 FROM uses WHERE item=items.id AND operation IN ('apply','compose','seek','candidate-seek')) "
+            "(SELECT 1 FROM uses WHERE item=items.id AND operation IN ('apply','compose','seek','candidate-seek','meet','specialize','suggest')) "
             "ORDER BY id LIMIT "+to_string(page),{cursor,high});
         for (const auto& r:rows) route(db,r[1],r[0]);
         if (rows.size()==page) last=rows.back();
@@ -541,16 +563,25 @@ CREATE TABLE discoveries(
 
 void share(Store& db,const string& owner,const string& dst,const string& policy,
            const string& id,const string& op) {
-    if (policy=="instances" && (op=="extract" || op=="compose")) return;
+    if (policy=="instances" && (op=="extract" || op=="compose" || op=="meet" || op=="specialize" || op=="suggest")) return;
     if (op!="extract" && policy!="instances" && db.pass_enabled(online))
         receive(db,dst,id);
     task(db,"import",id+" "+dst,true);
+    if (db.pass_enabled(growth) && policy!="instances" && op!="extract")
+        task(db,"repair",id+" "+dst);
     if (op=="apply" && policy!="instances") task(db,"extract",id+" "+owner);
 }
 
 // Catch up on a newly granted link even if both sides have fallen idle.
 // The immutable upper bound excludes items handled by subsequent publish.
+void add_method(Store&,const string&,const string&,const string&);
 void catchup(Store& db,const string& owner,const string& dst) {
+    if (db.pass_enabled(growth) && !db.rows("SELECT 1 FROM links WHERE src=? AND dst=? "
+            "AND enabled=1 AND policy!='instances'",{owner,dst}).empty()) {
+        for (auto& r:db.rows("SELECT pattern,source FROM methods m JOIN items i ON m.source=i.id "
+                             "WHERE m.owner=? AND i.owner=m.owner ORDER BY m.id",{owner}))
+            add_method(db,dst,r[0],r[1]);
+    }
     auto hi=first(db,"SELECT coalesce(max(id),0) FROM items WHERE owner=?",{owner})[0];
     if (hi!="0") task(db,"catchup",owner+" "+dst+" 0 "+hi,true);
 }
@@ -575,7 +606,10 @@ void publish(Store& db,const string& owner,const Proposal& p,const Job& job,
         // A revision inherits all later material, including a parent's
         // imports. The revision tree is acyclic; general links are not.
         for (const auto& r:db.rows("SELECT child FROM revisions WHERE parent=?",{owner}))
+        {
             task(db,"import",id+" "+r[0],true);
+            if (db.pass_enabled(growth)) task(db,"repair",id+" "+r[0]);
+        }
     } else id=previous.front()[0];
     // Deduplicate the term, not its uses. An import can later be built
     // locally; an exported abstraction can later become a local argument.
@@ -589,8 +623,12 @@ void publish(Store& db,const string& owner,const Proposal& p,const Job& job,
         organize(db,owner,id,p);
     }
     if (previous.empty()) notify_candidates(db,owner,id);
+    if (previous.empty() && db.pass_enabled(growth) &&
+        (job.kind=="apply" || job.kind=="meet" || job.kind=="compose" ||
+         job.kind=="specialize" || job.kind=="suggest" || job.kind=="candidate-seek"))
+        task(db,"learn",id);
     if (job.kind=="apply" || job.kind=="extract" || job.kind=="seek" || job.kind=="compose" ||
-        job.kind=="candidate-seek") {
+        job.kind=="candidate-seek" || job.kind=="meet" || job.kind=="specialize" || job.kind=="suggest") {
         if (job.kind!="extract" && db.pass_enabled(online)) receive(db,owner,id);
         for (const auto& r:db.rows("SELECT dst,policy FROM links WHERE src=? AND enabled=1", {owner}))
             share(db,owner,r[0],r[1],id,job.kind);
@@ -657,9 +695,32 @@ void split(Store& db,const string& id,const string& rep,const Difference& d,cons
 using Commit = std::function<void()>;
 // All expensive operations run on independently reconstructed inputs,
 // outside the write transaction. No pointer survives in a durable job.
+#include "growth.inc"
+
 Commit compute(Store& db,const Job& job) {
     const auto a=tokens(job.payload);
     const auto& op=job.kind;
+    if (op=="specialize" || op=="suggest" || op=="meet" || op=="repair" || op=="learn" || op=="instantiate" || op.starts_with("grow-")) {
+        if (!db.pass_enabled(growth)) throw std::runtime_error("inactive growth pass");
+        return generate(db,job,a);
+    }
+    if (op=="oppose" && a.size()==1) {
+        auto r=first(db,"SELECT r.owner,r.question,o.empty_symbol FROM requests r JOIN opposition o "
+                        "ON r.owner=o.owner WHERE r.id=?",a);
+        auto q=record::parse_question(r[1]);
+        if (q.goal->tag==Tag::pi || (q.goal->tag==Tag::con && q.goal->name==r[2])) return []{};
+        validate(contrary(q,r[2]));
+        return [&db,a,r,q=std::move(q)] {
+            auto previous=db.rows("SELECT label FROM candidate_queries WHERE owner=? AND question=? "
+                                  "AND empty_symbol=?",r);
+            string label=previous.empty()?"gap."+a[0]:previous[0][0];
+            if (previous.empty()) {
+                while (!db.rows("SELECT 1 FROM candidate_queries WHERE owner=? AND label=?",
+                                {r[0],label}).empty()) label="x"+label;
+            }
+            register_candidate(db,r[0],label,q,r[2],true);
+        };
+    }
     if (op=="candidate-scan" && a.size()==3) return [&db,a] {
         const auto owner=first(db,"SELECT owner FROM candidate_queries WHERE id=?",{a[0]})[0];
         const auto rows=db.rows("SELECT id FROM items WHERE owner=? AND id>? AND id<=? "
@@ -771,9 +832,9 @@ Commit compute(Store& db,const Job& job) {
         auto policy=first(db,"SELECT policy FROM links WHERE src=? AND dst=? AND enabled=1",{a[0],a[1]})[0];
         auto rows=db.rows("SELECT id,CASE WHEN max(operation='apply') THEN 'apply' "
                            "WHEN max(operation IN ('seek','candidate-seek')) THEN 'seek' "
-                          "WHEN max(operation='compose') THEN 'compose' ELSE 'extract' END "
+                          "WHEN max(operation IN ('compose','meet','specialize','suggest')) THEN 'compose' ELSE 'extract' END "
                           "FROM items JOIN uses ON item=id WHERE owner=? AND id>? AND id<=? "
-                          "AND operation IN ('apply','extract','seek','compose','candidate-seek') "
+                          "AND operation IN ('apply','extract','seek','compose','candidate-seek','meet','specialize','suggest') "
                           "GROUP BY id ORDER BY id LIMIT "+to_string(page),
                           {a[0],a[2],a[3]});
         for (const auto& r:rows) share(db,a[0],a[1],policy,r[0],r[1]);
@@ -847,7 +908,7 @@ Commit compute(Store& db,const Job& job) {
         std::vector<Bundle> imports;
         for (const auto& row:db.rows(
                 "SELECT item FROM active JOIN items ON items.id=active.item "
-                "WHERE active.owner=? AND seq<=? AND origin IN ('import','law','compose') AND item!=? ORDER BY seq",
+                "WHERE active.owner=? AND seq<=? AND origin IN ('import','law','compose','repair','meet','specialize','suggest') AND item!=? ORDER BY seq",
                 {owner,a[2],a[0]}))
             imports.push_back(item(db,row[0]));
         out=seek_argument(b,static_cast<unsigned>(depth),names(omit[0]),imports);
@@ -947,6 +1008,8 @@ void withdraw(Store& db,const string& from,const string& to,const string& givens
     db.transaction([&]{
         db.exec("INSERT INTO questions VALUES(?,?,?,?,0)",
                 {to,record::encode(q),join(omit),horn(q)?"1":"0"});
+        if (db.pass_enabled(opposition))
+            db.exec("INSERT INTO opposition SELECT ?,empty_symbol FROM opposition WHERE owner=?", {to,from});
         new_root(db,to);
         if (db.pass_enabled(candidates)) {
             const auto scope=prefix(record::encode(opened(q)));
@@ -977,6 +1040,7 @@ void withdraw(Store& db,const string& from,const string& to,const string& givens
             auto s=names(r[1]);
             if (std::none_of(cut.begin(),cut.end(),[&](const string& n){return s.contains(n);}))
                 task(db,"import",r[0]+" "+to,true);
+            else if (db.pass_enabled(growth)) task(db,"repair",r[0]+" "+to);
         }
         const auto base=prefix(record::encode(q));
         for (const auto& r:db.rows("SELECT bundle FROM sources WHERE owner=? ORDER BY id",{from})) {
@@ -1042,8 +1106,9 @@ int run(Store& db,const Budget& b) {
         if (hi!="0") task(db,"backfill",string(composition)+" 0 "+hi);
     });
     if (b.distill) enable_online(db);
-    if (b.directed) enable_directed(db);
+    if (b.directed || b.grow) enable_directed(db);
     if (db.pass_enabled(directed)) enable_binding(db);
+    if (b.grow) enable_growth(db);
     std::mutex gate;
     std::condition_variable ready;
     std::exception_ptr error;
@@ -1115,6 +1180,113 @@ int run(Store& db,const Budget& b) {
     return 0;
 }
 
+// Only the problem owner may designate a contrary. Its mathematical meaning
+// stays in the problem signature. An exclusion can never invent a root proof.
+void oppose(Store& db,const string& owner,const string& empty) {
+    auto q=opened(question(db,owner));
+    if (std::none_of(q.signature.begin(),q.signature.end(),[&](const auto& d) {
+        return d.name==empty && !d.assumption && !d.body && d.type->tag==Tag::type;
+    })) throw std::runtime_error("expected a declared type symbol");
+    prepare_rule_index(db);
+    enable_directed(db);
+    enable_binding(db);
+    enable_growth(db);
+    enable_candidates(db);
+    db.enable_pass(opposition,[&] {
+        db.exec("CREATE TABLE opposition(owner TEXT PRIMARY KEY REFERENCES questions,"
+                "empty_symbol TEXT NOT NULL)");
+    });
+    db.transaction([&]{
+        db.exec("INSERT INTO opposition VALUES(?,?) ON CONFLICT(owner) DO NOTHING",{owner,empty});
+        if (first(db,"SELECT empty_symbol FROM opposition WHERE owner=?",{owner})[0]!=empty)
+            throw std::runtime_error("changed contrary");
+        for (const auto& r:db.rows("SELECT id FROM requests WHERE owner=? ORDER BY id",{owner}))
+            task(db,"oppose",r[0],true);
+    });
+}
+
+// Export a finite view of checked conditional routes for gap analysis. The
+// open slice never grants a theorem. Only "proof" delivers the actual term.
+void frontier(Store& db,const string& owner,const string& path) {
+    if (!db.pass_enabled(growth)) throw std::runtime_error("growth disabled");
+    auto scope=opened(question(db,owner));
+    auto root=record::encode(scope);
+    auto nodes=db.rows("SELECT id,question FROM requests WHERE owner=? ORDER BY question=? DESC,id",
+                      {owner,root});
+    if (nodes.empty() || nodes[0][1]!=root) throw std::runtime_error("root not visited");
+    std::map<string,size_t> index;
+    std::ostringstream out;
+    out<<"ipse1 network\nslice "<<nodes.size()<<" \""<<owner<<"\"\n";
+    for (size_t i=0;i<nodes.size();++i) {
+        const auto& r=nodes[i];
+        index.emplace(r[0],i);
+        const auto goal=r[1].rfind("\ngoal ");
+        out<<"node request "<<r[0]<<" "<<r[1].substr(goal+1,r[1].find('\n',goal+1)-goal-1)<<'\n';
+    }
+    for (const auto& r:db.rows("SELECT g.id,g.target,g.rule FROM growth_routes g JOIN requests q "
+                              "ON q.id=g.target WHERE q.owner=? ORDER BY g.id",{owner})) {
+        auto target=index.at(r[1]);
+        auto route=specialize(item(db,r[2]),record::parse_question(nodes[target][1]));
+        auto args=db.rows("SELECT needed FROM growth_inputs WHERE route=? ORDER BY position",{r[0]});
+        if (!route || args.size()!=route->inputs.size()) {
+            // A specialization with no inputs must still close the request.
+            if (!args.empty() || !finish(item(db,r[2]),record::parse_question(nodes[target][1])))
+                throw std::runtime_error("invalid open route");
+        }
+        out<<"edge "<<target<<" "<<args.size();
+        for (size_t j=0;j<args.size();++j) {
+            auto slot=index.at(args[j][0]);
+            if (record::encode(route->inputs[j])!=nodes[slot][1])
+                throw std::runtime_error("changed open input");
+            out<<" "<<slot;
+        }
+        out<<" - route "<<r[0]<<'\n';
+    }
+    for (size_t i=0;i<nodes.size();++i) {
+        auto target=record::parse_question(nodes[i][1]);
+        auto head=target.goal->tag==Tag::pi?"$pi":key(target,target.goal);
+        for (auto& r:db.rows("SELECT id FROM items WHERE owner=? AND (head=? OR head='*' OR ?='*') "
+                             "ORDER BY id",{owner,head,head})) {
+            if (!finish(item(db,r[0]),target)) continue;
+            out<<"edge "<<i<<" 0 - item "<<r[0]<<'\n';
+            break;
+        }
+    }
+    out<<"open\nend\n";
+    write_new_file(path,out.str());
+}
+
+void methods(Store& db,const string& owner,const string& file,bool load) {
+    question(db,owner);
+    const string header="ipse1 network\nslice 1 \"methods\"\nnode untrusted\nopen\nend\n";
+    const string marker="data method ";
+    if (!load) {
+        if (!db.pass_enabled(growth)) throw std::runtime_error("growth disabled");
+        string data=header;
+        for (auto& row:db.rows("SELECT pattern FROM methods WHERE owner=? ORDER BY pattern",{owner}))
+            data+=marker+row[0]+"\n";
+        if (data==header) throw std::runtime_error("no methods");
+        write_new_file(file,data);
+        return;
+    }
+    std::ifstream in(file);
+    string head(header.size(),' ');
+    if (!in.read(head.data(),head.size()) || head!=header) throw std::runtime_error("method header");
+    Row patterns;
+    for (string line;std::getline(in,line);) {
+        if (patterns.size()>=4096 || line.size()>4096 || !line.starts_with(marker))
+            throw std::runtime_error("invalid method file");
+        validate_method(line.substr(marker.size()));
+        patterns.push_back(line.substr(marker.size()));
+    }
+    if (!in.eof() || patterns.empty()) throw std::runtime_error("missing methods");
+    prepare_rule_index(db);
+    enable_directed(db);
+    enable_binding(db);
+    enable_growth(db);
+    db.transaction([&]{for (const auto& p:patterns) add_method(db,owner,p,"");});
+}
+
 void show(Store& db,bool trace) {
     const auto stats=first(db,"SELECT (SELECT count(*) FROM attempts),"
                              "(SELECT count(*) FROM attempts WHERE state='interrupted'),"
@@ -1128,6 +1300,17 @@ void show(Store& db,bool trace) {
     for (const auto& r:db.rows("SELECT name,(SELECT count(*) FROM answers WHERE owner=name),"
                               "(SELECT count(*) FROM items WHERE owner=name) FROM questions ORDER BY name"))
         std::cout<<"question="<<r[0]<<" candidates="<<r[1]<<" items="<<r[2]<<'\n';
+    if (db.pass_enabled(growth)) {
+        std::cout<<"enabled="<<growth<<'\n';
+        if (trace) for (auto& r:db.rows("SELECT id,target,rule FROM growth_waits ORDER BY id"))
+            std::cout<<"waiting="<<r[0]<<" target="<<r[1]<<" rule="<<r[2]<<'\n';
+        if (trace) for (auto& r:db.rows("SELECT id,owner,pattern,source FROM methods ORDER BY id"))
+            std::cout<<"method="<<r[0]<<" owner="<<r[1]<<" plan=["<<r[2]<<"] source="<<r[3]<<'\n';
+        if (trace) for (const auto& r:db.rows("SELECT a.id,a.target,a.rule,a.job,i.position,i.needed "
+                "FROM growth_routes a LEFT JOIN growth_inputs i ON a.id=i.route ORDER BY a.id,i.position"))
+            std::cout<<"growth="<<r[0]<<" target="<<r[1]<<" rule="<<r[2]<<" job="<<r[3]
+                     <<" position="<<r[4]<<" needs="<<r[5]<<'\n';
+    }
     if (db.pass_enabled(composition)) std::cout<<"enabled="<<composition<<'\n';
     if (db.pass_enabled(online)) {
         std::cout<<"enabled="<<online<<'\n';

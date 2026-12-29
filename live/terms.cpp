@@ -453,6 +453,44 @@ std::optional<Bundle> transfer(const Bundle& src, const Problem& dst) {
     return approved(std::move(out));
 }
 
+std::optional<Bundle> conditional(const Bundle& src, const Problem& dst) {
+    const auto trace = verify(src);
+    if (trace.status != Status::accept || authorized(src, dst, trace) ||
+        src.proof.term->tag==Tag::con || src.proof.term->tag==Tag::var) return {};
+    // Close over private locals first. A signature cannot depend on them.
+    auto body = close(src,trace,false);
+    if (!body.proof.defs.empty()) return {};
+    Rewrite rewrite(dst);
+    Subst global, local;
+    std::vector<Binding> inputs;
+    std::vector<Decl> keep;
+    for (const auto& d : body.problem.signature) {
+        if (std::any_of(dst.signature.begin(), dst.signature.end(),
+                        [&](const auto& q){ return same(d,q); })) {
+            // Never specialize a retained declaration to a different dependency.
+            std::set<std::string> used;
+            constants(d.type,used);
+            constants(d.body,used);
+            for (const auto& name : used) if (global.contains(name)) return {};
+            keep.push_back(d);
+        } else {
+            if (!d.assumption || d.body) return {};
+            auto name = rewrite.fresh();
+            inputs.push_back({name,rewrite.term(d.type,local,global)});
+            global.emplace(d.name,v(name));
+        }
+    }
+    if (inputs.empty()) return {};
+    body.problem.signature = std::move(keep);
+    body.problem.goal = rewrite.term(body.problem.goal,local,global);
+    body.proof.term = rewrite.term(body.proof.term,local,global);
+    for (auto i=inputs.rbegin();i!=inputs.rend();++i) {
+        body.problem.goal = pi(i->name,i->type,body.problem.goal);
+        body.proof.term = lam(i->name,i->type,body.proof.term);
+    }
+    return transfer(body,dst);
+}
+
 std::optional<Bundle> abstract(const Bundle& src) try {
     auto trace = verify(src);
     if (trace.status != Status::accept) return std::nullopt;

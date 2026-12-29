@@ -25,7 +25,7 @@ unset IPSE_NET IPSE_REPLAY IPSE_SNAPSHOT IPSE_LIVE_CONTINUE IPSE_LIVE_STEPS IPSE
 cp "$root/bootstrap/"*.lean "$work/"
 (
     cd "$work"
-    for mod in Portable Ledger Bridge; do
+    for mod in Portable Ledger GenerateProof Bridge; do
         LEAN_PATH=. lean -DwarningAsError=true -o "$mod.olean" "$mod.lean"
     done
 )

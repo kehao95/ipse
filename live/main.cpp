@@ -19,10 +19,13 @@ int usage() {
         "ipse-live theory DB [ID [NEW_DIRECTORY]] | use DB ID DEST\n"
         "ipse-live link DB SOURCE DEST [instances|after-root|live] | refine DB NAME\n"
         "ipse-live withdraw DB OLD NEW GIVEN,...\n"
+        "ipse-live oppose DB OWNER EMPTY\n"
         "ipse-live candidate DB OWNER LABEL QUESTION EMPTY [--search-exclusion]\n"
         "ipse-live exclusion DB OWNER LABEL QUESTION PROOF\n"
-        "ipse-live run DB [--distill] [--compose] [--directed] [--steps N] [--workers N] [--ms N] [--bytes N] [--until NAME]\n"
+        "ipse-live run DB [--grow] [--distill] [--compose] [--directed] [--steps N] [--workers N] [--ms N] [--bytes N] [--until NAME]\n"
         "ipse-live proof DB NAME QUESTION PROOF [--avoid a,b]\n"
+        "ipse-live frontier DB NAME FILE\n"
+        "ipse-live save-methods DB NAME FILE | load-methods DB NAME FILE\n"
         "ipse-live show DB [--trace] | backup DB DEST\n"
         "ipse-live lean-put DB SOURCE FILE | lean-read DB AFTER EXCLUDE\n"
         "ipse-live lean-save DB SOURCE FILE | lean-load DB SOURCE\n";
@@ -91,6 +94,18 @@ int invoke(int n, char** a) {
         return 0;
     }
     if (cmd == "backup" && n==4) db.backup(a[3]);
+    else if (cmd=="oppose" && n==5) {
+        db.acquire();
+        oppose(db,a[3],a[4]);
+    }
+    else if (cmd=="frontier" && n==5) {
+        db.acquire();
+        frontier(db,a[3],a[4]);
+    }
+    else if ((cmd=="save-methods" || cmd=="load-methods") && n==5) {
+        db.acquire();
+        methods(db,a[3],a[4],cmd=="load-methods");
+    }
     else if (cmd == "show" && (n==3 || (n==4 && string(a[3])=="--trace"))) show(db,n==4);
     else if (cmd == "proof" && (n==6 || (n==8 && string(a[6])=="--avoid")))
         return deliver(db,a[3],a[4],a[5],n==8 ? a[7] : "");
@@ -112,6 +127,7 @@ int invoke(int n, char** a) {
         Budget b;
         for (int i=3;i<n;++i) {
             const string flag=a[i];
+            if (flag=="--grow") { b.grow=true; continue; }
             if (flag=="--distill") { b.distill=true; continue; }
             if (flag=="--compose") { b.compose=true; continue; }
             if (flag=="--directed") { b.directed=true; continue; }

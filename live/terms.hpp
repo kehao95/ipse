@@ -37,6 +37,8 @@ std::optional<Bundle> compose(const Bundle& outer, const Bundle& inner);
 // Recover the first input along a checked curried route to this exact goal.
 std::optional<Problem> prerequisite(const Bundle& rule, Problem target);
 // dst is the exact receiving scope, typically opened(original_question).
+// Try to discharge missing givens by making them explicit parameters.
+std::optional<Bundle> conditional(const Bundle& src, const Problem& dst);
 std::optional<Bundle> transfer(const Bundle& src, const Problem& dst);
 std::optional<Bundle> abstract(const Bundle& src);
 std::optional<Bundle> extract(const Bundle& src);

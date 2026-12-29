@@ -1,0 +1,5 @@
+{
+  "kind":"separate", "states":["a","b","c","d"], "active":["t"],
+  "rules":[[[],"a",null],[["d"],null,null],[["b"],"c","t"]],
+  "reads":{"o":[0,0,1,1]}, "actions":{"s":["a","c","c","d"]}
+}
