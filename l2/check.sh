@@ -11,7 +11,7 @@ for m in Discovery Local Frontier Generation $code_modules; do
 done
 cp "$root"/l2/*.lean "$work/"
 cd "$work"
-for m in Discovery Local Frontier Generation $code_modules Closure Layers Grammar StrictTests; do
+for m in Discovery Local Frontier Generation $code_modules Closure Layers Queue Grammar StrictTests; do
     echo "checking $m"
     lean -DwarningAsError=true -o "$m.olean" "$m.lean"
 done

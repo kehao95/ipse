@@ -1,4 +1,4 @@
-#include "kernel.hpp"
+#include "judgments.hpp"
 #include <algorithm>
 #include <limits>
 #include <map>
@@ -20,7 +20,7 @@ struct Expr {
 struct Typed { Id term, ty; };
 struct Entry { std::string name; Id ty, body = none; };
 
-class Checker {
+struct Checker {
     Limits limit;
     Id steps = 0;
     std::vector<Expr> nodes;
@@ -117,14 +117,41 @@ class Checker {
         }}
     }
     std::string show(Id t) const { int left = 48; return show(t, left); }
+    [[noreturn]] void mismatch(Id got, Id want) const {
+        stop("expected " + show(want) + ", got " + show(got));
+    }
     void require(Id got, Id want, Id depth) {
-        if (!equal(got, want, depth)) stop("expected " + show(want) + ", got " + show(got));
+        if (!equal(got, want, depth)) mismatch(got, want);
     }
     void sort(Id ty) const {
-        if (ty != universe && ty != top) stop("expected a sort, got " + show(ty));
+        if (!is_sort(ty)) stop("expected a sort, got " + show(ty));
     }
     void name_ok(const std::string& name) const {
         if (!valid_name(name)) stop("invalid name");
+    }
+
+    Typed type_rule() const { return {universe, top}; }
+    Typed constant(Id i) { return {make_node(Tag::con, i), globals.at(i).ty}; }
+    Typed variable(Id position, Id depth) {
+        const Id slot = context.size()-1-position;
+        const Id ty = subst(context.at(position).ty, 0, none, slot+1, depth);
+        return {make_node(Tag::var, slot), ty};
+    }
+    bool is_sort(Id ty) const { return ty == universe || ty == top; }
+    bool is_domain(Typed term, Id depth) { return equal(term.ty, universe, depth); }
+    bool binder_body(Tag tag, Typed body) const {
+        return tag == Tag::pi ? is_sort(body.ty) : body.ty != top;
+    }
+    Typed bind(Tag tag, Typed domain, Typed body) {
+        const Id ty = tag == Tag::pi ? body.ty : make_node(Tag::pi, domain.term, body.ty);
+        return {make_node(tag, domain.term, body.term), ty};
+    }
+    Expr function_type(Typed fn, Id depth) { return nodes[whnf(fn.ty, depth)]; }
+    bool match_argument(const Expr& pi, Typed arg, Id depth) {
+        return equal(arg.ty, pi.a, depth);
+    }
+    Typed apply(Typed fn, const Expr& pi, Typed arg, Id depth) {
+        return {make_node(Tag::app, fn.term, arg.term), subst(pi.b, 0, arg.term, 0, depth)};
     }
 
     Typed infer(T t, Id depth = 0) {
@@ -135,22 +162,18 @@ class Checker {
         const Id base = path.size();
         switch (k) {
         case Tag::kind: stop("Kind has no type");
-        case Tag::type: return {universe, top};
+        case Tag::type: return type_rule();
         case Tag::con: {
             name_ok(n);
             auto i = index.find(n);
             if (i == index.end()) stop("unbound constant " + n);
-            return {make_node(k, i->second), globals[i->second].ty};
+            return constant(i->second);
         }
         case Tag::var: {
             name_ok(n);
             for (Id i = context.size(); i > 0; --i) {
                 tick(depth);
-                if (context[i-1].name == n) {
-                    const Id slot = context.size()-i;
-                    Id ty = subst(context[i-1].ty, 0, none, slot+1, depth+1);
-                    return {make_node(k, slot), ty};
-                }
+                if (context[i-1].name == n) return variable(i-1, depth+1);
             }
             stop("unbound variable " + n);
         }
@@ -158,31 +181,32 @@ class Checker {
             if (!n.empty()) name_ok(n);
             path += ".domain";
             const auto dom = infer(a, depth+1);
-            require(dom.ty, universe, depth+1);
+            if (!is_domain(dom, depth+1)) mismatch(dom.ty, universe);
             context.push_back({n, dom.term});
             path.resize(base);
             path += ".body";
             const auto body = infer(b, depth+1);
             context.pop_back();
-            if (k == Tag::pi) sort(body.ty);
             // By induction all inferred types other than Kind themselves
             // have a sort. Type as a lambda body would require Kind : s.
-            else if (body.ty == top) stop("lambda body type Kind has no sort");
+            if (!binder_body(k, body)) {
+                if (k == Tag::pi) sort(body.ty);
+                stop("lambda body type Kind has no sort");
+            }
             path.resize(base);
-            const Id ty = k == Tag::pi ? body.ty : make_node(Tag::pi, dom.term, body.ty);
-            return {make_node(k, dom.term, body.term), ty};
+            return bind(k, dom, body);
         }
         case Tag::app: {
             path += ".fn";
             const auto fn = infer(a, depth+1);
-            const auto fty = nodes[whnf(fn.ty, depth+1)];
+            const auto fty = function_type(fn, depth+1);
             if (fty.tag != Tag::pi) stop("expected function, got " + show(fn.ty));
             path.resize(base);
             path += ".arg";
             const auto arg = infer(b, depth+1);
-            require(arg.ty, fty.a, depth+1);
+            if (!match_argument(fty, arg, depth+1)) mismatch(arg.ty, fty.a);
             path.resize(base);
-            return {make_node(k, fn.term, arg.term), subst(fty.b, 0, arg.term, 0, depth+1)};
+            return apply(fn, fty, arg, depth+1);
         }}
         stop("invalid tag");
     }
@@ -237,9 +261,8 @@ class Checker {
         return out;
     }
 
-public:
     explicit Checker(Limits l) : limit(l) {}
-    Result run(const Problem& q, const Proof& p) {
+    Id prepare(const Problem& q) {
         path = "signature";
         make_node(Tag::type);
         make_node(Tag::kind);
@@ -254,15 +277,19 @@ public:
         path = "goal";
         const auto goal = infer(q.goal);
         require(goal.ty, universe, 0);
+        return goal.term;
+    }
 
+    Result run(const Problem& q, const Proof& p) {
+        const Id goal = prepare(q);
         auto locals = std::move(context);
         context.clear();
         for (const auto& d : p.defs) declare(d, true);
         context = std::move(locals);
         path = "proof";
         const auto term = infer(p.term);
-        require(term.ty, goal.term, 0);
-        return audit(goal.term, term.term);
+        require(term.ty, goal, 0);
+        return audit(goal, term.term);
     }
 };
 } // namespace
@@ -271,5 +298,128 @@ Result check(const Problem& q, const Proof& p, Limits limits) {
     try { return Checker(limits).run(q, p); }
     catch (Result& r) { return std::move(r); }
     catch (const std::bad_alloc&) { return {Status::abort, "memory budget", 0, 0, {}, {}}; }
+}
+// Search state stays outside Checker. Only composition of checked judgments
+// enters this adapter, and no scheduler or graph state participates in check().
+struct Judgments::State {
+    struct LocalScope {
+        std::vector<Entry> locals;
+        std::optional<Fact> domain;
+    };
+    struct Checked { Scope scope; Typed value; };
+    Checker checker;
+    Id goal;
+    std::vector<LocalScope> scopes;
+    std::vector<Checked> facts;
+
+    State(const Problem& q, Limits limits)
+        : checker(limits), goal(checker.prepare(q)),
+          scopes{{checker.context, std::nullopt}} {
+        checker.path = "local judgment";
+    }
+    Fact remember(Scope scope, Typed value) {
+        facts.push_back({scope, value});
+        return {facts.size()-1};
+    }
+    T export_term(Id t, std::vector<std::string>& names, Id& remaining, Id depth = 0) const {
+        if (depth > checker.limit.depth || depth > 512)
+            checker.stop("term export depth", Status::abort);
+        if (!remaining) checker.stop("term export nodes", Status::abort);
+        --remaining;
+        const auto x = checker.nodes.at(t);
+        switch (x.tag) {
+        case Tag::type: return type();
+        case Tag::kind: return kind();
+        case Tag::var: return v(names.at(names.size()-1-x.a));
+        case Tag::con: return c(checker.globals.at(x.a).name);
+        default:
+            const auto a = export_term(x.a, names, remaining, depth+1);
+            if (x.tag == Tag::app) return app(a, export_term(x.b, names, remaining, depth+1));
+            auto name = fresh(names);
+            names.push_back(name);
+            const auto b = export_term(x.b, names, remaining, depth+1);
+            names.pop_back();
+            return make(x.tag, std::move(name), a, b);
+        }
+    }
+    static std::string fresh(const std::vector<std::string>& names) {
+        for (Id i = names.size();; ++i) {
+            auto name = "b" + std::to_string(i);
+            if (std::find(names.begin(), names.end(), name) == names.end()) return name;
+        }
+    }
+    std::vector<std::string> names(Scope scope) const {
+        std::vector<std::string> out;
+        for (const auto& entry : scopes.at(scope.id).locals) out.push_back(entry.name);
+        return out;
+    }
+    T export_term(Id term, Scope scope) const {
+        auto bindings = names(scope);
+        Id remaining = checker.limit.nodes;
+        return export_term(term, bindings, remaining);
+    }
+};
+Judgments::Judgments(const Problem& q, Limits limits)
+    : state(std::make_unique<State>(q, limits)) {}
+Judgments::~Judgments() = default;
+
+Judgments::Fact Judgments::universe(Scope scope) {
+    return state->remember(scope, state->checker.type_rule());
+}
+Judgments::Fact Judgments::constant(Scope scope, Id declaration) {
+    return state->remember(scope, state->checker.constant(declaration));
+}
+Judgments::Fact Judgments::variable(Scope scope, Id position) {
+    state->checker.context = state->scopes.at(scope.id).locals;
+    return state->remember(scope, state->checker.variable(position, 0));
+}
+bool Judgments::is_domain(Fact a) {
+    return state->checker.is_domain(state->facts.at(a.id).value, 0);
+}
+std::optional<T> Judgments::argument_type(Fact f) {
+    const auto& entry = state->facts.at(f.id);
+    const auto pi = state->checker.function_type(entry.value, 0);
+    if (pi.tag != Tag::pi) return std::nullopt;
+    return state->export_term(pi.a, entry.scope);
+}
+Judgments::Extension Judgments::extend(Fact a) {
+    const auto& entry = state->facts.at(a.id);
+    auto& checker = state->checker;
+    if (!checker.is_domain(entry.value, 0)) checker.mismatch(entry.value.ty, ipse::universe);
+    auto locals = state->scopes.at(entry.scope.id).locals;
+    auto name = State::fresh(state->names(entry.scope));
+    locals.push_back({name, entry.value.term});
+    state->scopes.push_back({std::move(locals), a});
+    return {{state->scopes.size()-1}, std::move(name)};
+}
+std::optional<Judgments::Fact> Judgments::meet(Fact f, Fact u) {
+    const auto fn = state->facts.at(f.id);
+    const auto arg = state->facts.at(u.id);
+    if (fn.scope.id != arg.scope.id) return std::nullopt;
+    auto& checker = state->checker;
+    const auto pi = checker.function_type(fn.value, 0);
+    if (pi.tag != Tag::pi || !checker.match_argument(pi, arg.value, 0)) return std::nullopt;
+    return state->remember(fn.scope, checker.apply(fn.value, pi, arg.value, 0));
+}
+std::optional<Judgments::Fact> Judgments::meet(Tag binder, Fact a, Fact b) {
+    const auto domain = state->facts.at(a.id);
+    const auto body = state->facts.at(b.id);
+    const auto& parent = state->scopes.at(body.scope.id).domain;
+    auto& checker = state->checker;
+    if ((binder != Tag::pi && binder != Tag::lam) || !parent || parent->id != a.id
+        || !checker.binder_body(binder, body.value)) return std::nullopt;
+    return state->remember(domain.scope, checker.bind(binder, domain.value, body.value));
+}
+bool Judgments::answers(Fact f) {
+    const auto& entry = state->facts.at(f.id);
+    return entry.scope.id == root.id && state->checker.equal(entry.value.ty, state->goal, 0);
+}
+T Judgments::term(Fact f) const {
+    const auto& entry = state->facts.at(f.id);
+    return state->export_term(entry.value.term, entry.scope);
+}
+T Judgments::type_of(Fact f) const {
+    const auto& entry = state->facts.at(f.id);
+    return state->export_term(entry.value.ty, entry.scope);
 }
 } // namespace ipse

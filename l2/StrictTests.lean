@@ -1,4 +1,5 @@
 import Grammar
+import Queue
 
 /-! Examples of finite positive and negative *observations*. No example
 extends the law, and no finite miss is an impossibility result. -/
@@ -40,6 +41,18 @@ private def edge : Edge := ⟨(),[x,x],x⟩
 #guard join (.need edge x []) (.fact x) = {.fact x}
 #guard join (.fact x) (.need edge x []) = ∅
 #guard join (.need edge x []) (.fact (equal atom type type)) = ∅
+-- A real FIFO run can launch and discharge a rule, even with gaps in
+-- the stream of valid addresses. A fact can fill the same need twice.
+private def fifo : Fifo.Queue :=
+  ⟨[], [.fact x,.need edge x [x]]⟩
+#guard (Fifo.tick (Fifo.tick fifo []) []).pending = [.need edge x []]
+#guard .fact x ∈ (Fifo.tick (Fifo.tick (Fifo.tick fifo []) []) []).pending
+#guard Packet.fact (context [] []) ∈
+  (Fifo.run [] (Encodable.encode (Instruction.root []) + 8)).seen
+#print axioms Ipse.L2.Fifo.processed
+#print axioms Ipse.L2.Fifo.same_network
+#print axioms Ipse.L2.Fifo.readout
+
 -- The universal code preserves the same evidence and does not borrow
 -- declarations or discharge a temporary assumption in the empty scope.
 #print axioms Ipse.L2.compiled_steps
